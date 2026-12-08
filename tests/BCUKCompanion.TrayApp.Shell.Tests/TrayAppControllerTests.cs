@@ -248,6 +248,24 @@ public sealed class TrayAppControllerTests : IDisposable
     }
 
     [SkippableFact]
+    public void ALoginFromTheLoginWindow_SwitchesTheMenuToAccount()
+    {
+        WindowsOnly.Skip();
+        WpfTest.Run(() =>
+        {
+            using var controller = Controller();
+            controller.Start();
+            Assert.Equal("Login…", MenuItems(controller)[0].Text);
+
+            controller.LoginWindow!.TokenBox.Password = "pasted-token";
+            WpfTest.Click(controller.LoginWindow.SaveTokenButton);
+
+            Assert.True(controller.Client.IsLoggedIn);
+            Assert.Equal("Account", MenuItems(controller)[0].Text);
+        });
+    }
+
+    [SkippableFact]
     public void TheAccountItem_OpensSettingsWhileLoggedIn()
     {
         WindowsOnly.Skip();
