@@ -146,7 +146,7 @@ public sealed class TrayAppControllerTests : IDisposable
             controller.Start();
             var login = controller.LoginWindow;
 
-            Click(controller, "Login / Account");
+            Click(controller, "Login…");
             Assert.Same(login, controller.LoginWindow);
 
             Click(controller, "Settings");
@@ -248,6 +248,23 @@ public sealed class TrayAppControllerTests : IDisposable
     }
 
     [SkippableFact]
+    public void TheAccountItem_OpensSettingsWhileLoggedIn()
+    {
+        WindowsOnly.Skip();
+        SaveToken("token");
+        WpfTest.Run(() =>
+        {
+            using var controller = Controller();
+            controller.Start();
+
+            Assert.Equal("Account", MenuItems(controller)[0].Text);
+            Click(controller, "Account");
+            Assert.NotNull(controller.SettingsWindow);
+            Assert.Null(controller.LoginWindow);
+        });
+    }
+
+    [SkippableFact]
     public void ConnectionState_ShowsOnTheTrayAndInSettings()
     {
         WindowsOnly.Skip();
@@ -260,6 +277,12 @@ public sealed class TrayAppControllerTests : IDisposable
             Assert.Equal("Test Companion — Connected", controller.TrayIcon.NotifyIcon.Text);
             controller.ShowSettingsWindow();
             Assert.NotNull(controller.SettingsWindow);
+            Assert.Equal("Status: connected", controller.SettingsWindow.ConnectionStatusText.Text);
+
+            // The open window follows later changes without being reopened.
+            controller.OnConnectionStateChanged(null, CompanionConnectionState.Disconnected);
+            Assert.Equal("Status: not connected", controller.SettingsWindow.ConnectionStatusText.Text);
+            controller.OnConnectionStateChanged(null, CompanionConnectionState.Connected);
             Assert.Equal("Status: connected", controller.SettingsWindow.ConnectionStatusText.Text);
 
             // A rejected token that's already been replaced leaves the Login window alone.

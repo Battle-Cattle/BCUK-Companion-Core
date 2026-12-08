@@ -144,6 +144,7 @@ internal sealed class TrayAppController : IDisposable
         trayIcon.MenuItemFailed += (_, failure) =>
             trayIcon.ShowBalloon($"{failure.Label} failed", failure.Error.Message);
         trayIcon.OpenLoginRequested += (_, _) => ShowLoginWindow();
+        trayIcon.SetLoggedIn(_companionClient.IsLoggedIn);
         trayIcon.OpenSettingsRequested += (_, _) => ShowSettingsWindow();
         // Shut down once the dispatcher is idle, so queued work (e.g. a SaveLastActivityEventId
         // posted by the event stream) runs first rather than being aborted with the dispatcher.
@@ -196,7 +197,11 @@ internal sealed class TrayAppController : IDisposable
         }
 
         _loginWindow = new LoginWindow(_companionClient, _settings.BotHost) { Title = $"{_options.DisplayName} — Login" };
-        _loginWindow.LoginSucceeded += (_, _) => _companionClient.StartListening();
+        _loginWindow.LoginSucceeded += (_, _) =>
+        {
+            _trayIcon.SetLoggedIn(true);
+            _companionClient.StartListening();
+        };
         _loginWindow.ServerHostChanged += OnLoginServerHostChanged;
         _loginWindow.Closed += (_, _) => _loginWindow = null;
         _loginWindow.Show();
@@ -213,7 +218,11 @@ internal sealed class TrayAppController : IDisposable
         }
 
         _settingsWindow = new SettingsWindow(_companionClient, _settings, _isConnected) { Title = $"{_options.DisplayName} — Settings" };
-        _settingsWindow.LoggedOut += (_, _) => ShowLoginWindow();
+        _settingsWindow.LoggedOut += (_, _) =>
+        {
+            _trayIcon.SetLoggedIn(false);
+            ShowLoginWindow();
+        };
         _settingsWindow.Closed += (_, _) => _settingsWindow = null;
         _settingsWindow.Show();
         _settingsWindow.Activate();
@@ -264,6 +273,7 @@ internal sealed class TrayAppController : IDisposable
         {
             _isConnected = false;
             _trayIcon.SetStatus(_options.DisplayName, CompanionConnectionState.Disconnected.ToString());
+            _settingsWindow?.UpdateConnectionStatus(false);
         }
 
         if (oldServerRevoke is null)
@@ -281,6 +291,7 @@ internal sealed class TrayAppController : IDisposable
         _loginWindow?.UpdateCompanionClient(_companionClient, newBotHost);
         _settingsWindow?.UpdateCompanionClient(_companionClient);
         _settingsWindow?.RefreshBotHost(newBotHost);
+        _trayIcon.SetLoggedIn(_companionClient.IsLoggedIn);
 
         if (keepListening)
         {
@@ -376,6 +387,7 @@ internal sealed class TrayAppController : IDisposable
         {
             _isConnected = state == CompanionConnectionState.Connected;
             _trayIcon.SetStatus(_options.DisplayName, state.ToString());
+            _settingsWindow?.UpdateConnectionStatus(_isConnected);
 
             if (state == CompanionConnectionState.AuthenticationFailed)
             {
@@ -395,6 +407,7 @@ internal sealed class TrayAppController : IDisposable
     {
         if (LoginCleanup.DiscardRejectedLogin(_companionClient, text => _trayIcon.ShowBalloon(_options.DisplayName, text)))
         {
+            _trayIcon.SetLoggedIn(false);
             ShowLoginWindow();
         }
     }

@@ -26,6 +26,13 @@ public partial class SettingsWindow : Window
 
         BotHostText.Text = settings.BotHost;
         StartWithWindowsCheckBox.IsChecked = AutoStartService.IsEnabled();
+        UpdateConnectionStatus(isConnected);
+    }
+
+    /// <summary>Shows the live connection state while the window is open.</summary>
+    /// <param name="isConnected">Whether the event stream is connected right now.</param>
+    internal void UpdateConnectionStatus(bool isConnected)
+    {
         ConnectionStatusText.Text = isConnected ? "Status: connected" : "Status: not connected";
     }
 
