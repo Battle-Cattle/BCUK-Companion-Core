@@ -146,7 +146,7 @@ public sealed class TrayAppControllerTests : IDisposable
             controller.Start();
             var login = controller.LoginWindow;
 
-            Click(controller, "Login / Account");
+            Click(controller, "Login…");
             Assert.Same(login, controller.LoginWindow);
 
             Click(controller, "Settings");
@@ -184,12 +184,17 @@ public sealed class TrayAppControllerTests : IDisposable
             Assert.True(controller.Client.IsLoggedIn);
             Assert.Null(controller.LoginWindow);
 
+            controller.OnConnectionStateChanged(controller.Client.Events, CompanionConnectionState.Connected);
             controller.ShowSettingsWindow();
             Assert.NotNull(controller.SettingsWindow);
-            WpfTest.Click(controller.SettingsWindow.LogOutButton);
+            var settings = controller.SettingsWindow;
+            WpfTest.Click(settings.LogOutButton);
 
             await WpfTest.WaitUntil(() => controller.LoginWindow is not null);
             Assert.False(controller.Client.IsLoggedIn);
+            Assert.Equal("Test Companion — Disconnected", controller.TrayIcon.NotifyIcon.Text);
+            Assert.Equal("Status: not connected", settings.ConnectionStatusText.Text);
+            Assert.Equal("Login…", MenuItems(controller)[0].Text);
         });
     }
 
@@ -226,6 +231,18 @@ public sealed class TrayAppControllerTests : IDisposable
             await WpfTest.WaitUntil(() => controller.LoginWindow is not null);
             Assert.StartsWith("Test Companion: Couldn't discard the rejected login:", Balloon(controller));
             Assert.True(controller.Client.IsLoggedIn);
+
+            // The token is still there, so the tray and the Login window must both say logged in.
+            Assert.Equal("Account", MenuItems(controller)[0].Text);
+            Assert.Equal(System.Windows.Visibility.Visible, controller.LoginWindow!.LoggedInText.Visibility);
+
+            // Once the lock is released, logging out through Settings refreshes the reused Login window.
+            locked.Dispose();
+            controller.ShowSettingsWindow();
+            WpfTest.Click(controller.SettingsWindow!.LogOutButton);
+            // The LoggedOut handler runs after the token is cleared, so wait for the label itself.
+            await WpfTest.WaitUntil(() => controller.LoginWindow!.LoggedInText.Visibility == System.Windows.Visibility.Collapsed);
+            Assert.False(controller.Client.IsLoggedIn);
         });
     }
 
@@ -248,6 +265,106 @@ public sealed class TrayAppControllerTests : IDisposable
     }
 
     [SkippableFact]
+    public void ALoginFromTheLoginWindow_SwitchesTheMenuToAccount()
+    {
+        WindowsOnly.Skip();
+        WpfTest.Run(() =>
+        {
+            using var controller = Controller();
+            controller.Start();
+            Assert.Equal("Login…", MenuItems(controller)[0].Text);
+
+            controller.LoginWindow!.TokenBox.Password = "pasted-token";
+            WpfTest.Click(controller.LoginWindow.SaveTokenButton);
+
+            Assert.True(controller.Client.IsLoggedIn);
+            Assert.Equal("Account", MenuItems(controller)[0].Text);
+        });
+    }
+
+    [SkippableFact]
+    public void AConnectionUpdateFromAReplacedStream_IsIgnored()
+    {
+        WindowsOnly.Skip();
+        WpfTest.Run(() =>
+        {
+            using var controller = Controller();
+            controller.Start();
+            controller.Client.SetManualToken("token");
+
+            controller.OnConnectionStateChanged(new object(), CompanionConnectionState.Connected);
+            Assert.Equal("Test Companion", controller.TrayIcon.NotifyIcon.Text);
+
+            controller.OnConnectionStateChanged(controller.Client.Events, CompanionConnectionState.Connected);
+            Assert.Equal("Test Companion — Connected", controller.TrayIcon.NotifyIcon.Text);
+        });
+    }
+
+    [SkippableFact]
+    public void ALoginDuringLogOut_KeepsItsConnectionStatus()
+    {
+        WindowsOnly.Skip();
+        WpfTest.Run(async () =>
+        {
+            // Logged in without a listen loop running, so only the states this test raises change the status.
+            using var controller = Controller();
+            controller.Start();
+            controller.Client.SetManualToken("old-token");
+            controller.OnConnectionStateChanged(controller.Client.Events, CompanionConnectionState.Connected);
+            controller.ShowSettingsWindow();
+
+            // While the bot is asked to revoke the old token, a new login is saved (e.g. from the Login window).
+            bot.Respond = _ =>
+            {
+                new DpapiFileTokenStore(AppPaths.TokenFile).Save("new-token");
+                return RouteHttpHandler.Json("{}");
+            };
+            WpfTest.Click(controller.SettingsWindow!.LogOutButton);
+
+            // A confirmed revoke closes Settings, after the log-out handler has run.
+            await WpfTest.WaitUntil(() => controller.SettingsWindow is null);
+
+            Assert.True(controller.Client.IsLoggedIn);
+            Assert.Equal("Account", MenuItems(controller)[0].Text);
+            Assert.Equal("Test Companion — Connected", controller.TrayIcon.NotifyIcon.Text);
+        });
+    }
+
+    [SkippableFact]
+    public void AConnectedUpdateAfterLogOut_IsIgnored()
+    {
+        WindowsOnly.Skip();
+        WpfTest.Run(() =>
+        {
+            using var controller = Controller();
+            controller.Start();
+            Assert.False(controller.Client.IsLoggedIn);
+
+            // The loop stopped by log out raising Connected one last time.
+            controller.OnConnectionStateChanged(controller.Client.Events, CompanionConnectionState.Connected);
+
+            Assert.Equal("Test Companion", controller.TrayIcon.NotifyIcon.Text);
+        });
+    }
+
+    [SkippableFact]
+    public void TheAccountItem_OpensSettingsWhileLoggedIn()
+    {
+        WindowsOnly.Skip();
+        SaveToken("token");
+        WpfTest.Run(() =>
+        {
+            using var controller = Controller();
+            controller.Start();
+
+            Assert.Equal("Account", MenuItems(controller)[0].Text);
+            Click(controller, "Account");
+            Assert.NotNull(controller.SettingsWindow);
+            Assert.Null(controller.LoginWindow);
+        });
+    }
+
+    [SkippableFact]
     public void ConnectionState_ShowsOnTheTrayAndInSettings()
     {
         WindowsOnly.Skip();
@@ -255,11 +372,18 @@ public sealed class TrayAppControllerTests : IDisposable
         {
             using var controller = Controller();
             controller.Start();
+            controller.Client.SetManualToken("token");
 
             controller.OnConnectionStateChanged(null, CompanionConnectionState.Connected);
             Assert.Equal("Test Companion — Connected", controller.TrayIcon.NotifyIcon.Text);
             controller.ShowSettingsWindow();
             Assert.NotNull(controller.SettingsWindow);
+            Assert.Equal("Status: connected", controller.SettingsWindow.ConnectionStatusText.Text);
+
+            // The open window follows later changes without being reopened.
+            controller.OnConnectionStateChanged(null, CompanionConnectionState.Disconnected);
+            Assert.Equal("Status: not connected", controller.SettingsWindow.ConnectionStatusText.Text);
+            controller.OnConnectionStateChanged(null, CompanionConnectionState.Connected);
             Assert.Equal("Status: connected", controller.SettingsWindow.ConnectionStatusText.Text);
 
             // A rejected token that's already been replaced leaves the Login window alone.

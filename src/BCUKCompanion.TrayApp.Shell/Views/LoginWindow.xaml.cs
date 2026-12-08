@@ -8,6 +8,7 @@ namespace BCUKCompanion.TrayApp.Views;
 public partial class LoginWindow : Window
 {
     private CompanionClient _companionClient;
+    private string _botHost;
     private bool _isBusy;
 
     // The browser login in progress, so Cancel or closing the window can stop it; null when none is.
@@ -28,8 +29,21 @@ public partial class LoginWindow : Window
     public LoginWindow(CompanionClient companionClient, string botHost)
     {
         _companionClient = companionClient;
+        _botHost = botHost;
         InitializeComponent();
         ServerHostBox.Text = botHost;
+        RefreshLoginState();
+    }
+
+    /// <summary>
+    /// Shows "You're already logged in to &lt;server&gt;" while the client holds a login, so this
+    /// window can't be mistaken for a logged-out state; hides it otherwise.
+    /// </summary>
+    internal void RefreshLoginState()
+    {
+        bool loggedIn = _companionClient.IsLoggedIn;
+        LoggedInText.Text = loggedIn ? $"You're already logged in to {_botHost}." : string.Empty;
+        LoggedInText.Visibility = loggedIn ? Visibility.Visible : Visibility.Collapsed;
     }
 
     /// <summary>Re-points this still-open window at a companion client created for a newly saved bot host.</summary>
@@ -38,7 +52,9 @@ public partial class LoginWindow : Window
     internal void UpdateCompanionClient(CompanionClient companionClient, string botHost)
     {
         _companionClient = companionClient;
+        _botHost = botHost;
         ServerHostBox.Text = botHost;
+        RefreshLoginState();
     }
 
     /// <summary>Validates and applies the typed server URL (raising <see cref="ServerHostChanged"/>), unless a login is in progress.</summary>
@@ -70,6 +86,7 @@ public partial class LoginWindow : Window
             return;
         }
 
+        RefreshLoginState();
         // A change that keeps the same server (e.g. only the path) keeps the session; any other logs out.
         ServerStatusText.Text = _companionClient.IsLoggedIn
             ? "Server updated. You're still logged in to this server."
@@ -90,6 +107,7 @@ public partial class LoginWindow : Window
         try
         {
             await _companionClient.LoginWithBrowserAsync(OpenBrowser, cts.Token).ConfigureAwait(true);
+            RefreshLoginState();
             LoginSucceeded?.Invoke(this, EventArgs.Empty);
             Close();
         }

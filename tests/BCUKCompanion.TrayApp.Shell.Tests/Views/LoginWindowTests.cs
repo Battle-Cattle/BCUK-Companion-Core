@@ -26,6 +26,30 @@ public sealed class LoginWindowTests
         new(new Uri(BotHost), store ?? new MemoryTokenStore(), handler is null ? null : new HttpClient(handler));
 
     [SkippableFact]
+    public void ShowsTheLoggedInStateOnlyWhileLoggedIn()
+    {
+        WindowsOnly.Skip();
+        using var loggedOut = Client();
+        var store = new MemoryTokenStore();
+        store.Save("token");
+        using var loggedIn = Client(store);
+        WpfTest.Run(() =>
+        {
+            var window = new LoginWindow(loggedOut, BotHost);
+            Assert.Equal(Visibility.Collapsed, window.LoggedInText.Visibility);
+
+            window.UpdateCompanionClient(loggedIn, BotHost);
+            Assert.Equal(Visibility.Visible, window.LoggedInText.Visibility);
+            Assert.Contains(BotHost, window.LoggedInText.Text);
+
+            Assert.Equal(Visibility.Visible, new LoginWindow(loggedIn, BotHost).LoggedInText.Visibility);
+
+            window.UpdateCompanionClient(loggedOut, BotHost);
+            Assert.Equal(Visibility.Collapsed, window.LoggedInText.Visibility);
+        });
+    }
+
+    [SkippableFact]
     public void OpenBrowser_RefusesANonWebUrl()
     {
         WindowsOnly.Skip();

@@ -23,7 +23,7 @@ public sealed class TrayIconControllerTests
 
             var items = MenuItems(tray).Cast<ToolStripItem>()
                 .Select(i => i is ToolStripSeparator ? "-" : i.Text);
-            Assert.Equal(["Login / Account", "Settings", "-", "Actions...", "-", "Exit"], items);
+            Assert.Equal(["Login…", "Settings", "-", "Actions...", "-", "Exit"], items);
             Assert.Equal("Companion", tray.NotifyIcon.Text);
             Assert.True(tray.NotifyIcon.Visible);
         });
@@ -53,13 +53,36 @@ public sealed class TrayIconControllerTests
             tray.OpenSettingsRequested += (_, _) => raised.Add("settings");
             tray.ExitRequested += (_, _) => raised.Add("exit");
 
-            Click(tray, "Login / Account");
+            Click(tray, "Login…");
             Click(tray, "Settings");
             Click(tray, "Actions...");
             Click(tray, "Exit");
             tray.OnIconDoubleClicked();
 
             Assert.Equal(["login", "settings", "actions", "exit", "settings"], raised);
+        });
+    }
+
+    [SkippableFact]
+    public void AccountItem_FollowsTheLoginState()
+    {
+        WindowsOnly.Skip();
+        WpfTest.Run(() =>
+        {
+            var raised = new List<string>();
+            using var tray = new TrayIconController("Companion");
+            tray.OpenLoginRequested += (_, _) => raised.Add("login");
+            tray.OpenSettingsRequested += (_, _) => raised.Add("settings");
+
+            tray.SetLoggedIn(true);
+            Assert.Equal("Account", MenuItems(tray)[0].Text);
+            Click(tray, "Account");
+
+            tray.SetLoggedIn(false);
+            Assert.Equal("Login…", MenuItems(tray)[0].Text);
+            Click(tray, "Login…");
+
+            Assert.Equal(["settings", "login"], raised);
         });
     }
 

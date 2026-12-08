@@ -46,6 +46,11 @@ public sealed class SettingsWindowTests : IDisposable
             Assert.Equal("https://other.example", window.BotHostText.Text);
 
             Assert.Equal("Status: not connected", new SettingsWindow(client, new AppSettings(), isConnected: false).ConnectionStatusText.Text);
+
+            window.UpdateConnectionStatus(false);
+            Assert.Equal("Status: not connected", window.ConnectionStatusText.Text);
+            window.UpdateConnectionStatus(true);
+            Assert.Equal("Status: connected", window.ConnectionStatusText.Text);
         });
     }
 

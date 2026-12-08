@@ -9,11 +9,19 @@ namespace BCUKCompanion.TrayApp.Services;
 /// </summary>
 internal sealed class TrayIconController : IDisposable
 {
-    private readonly NotifyIcon _notifyIcon;
+    /// <summary>The menu label while logged out; it opens the Login window.</summary>
+    internal const string LoginLabel = "Login…";
 
-    /// <summary>Raised when the user picks "Login / Account".</summary>
+    /// <summary>The menu label while logged in; it opens Settings, which shows the state and has Log Out.</summary>
+    internal const string AccountLabel = "Account";
+
+    private readonly NotifyIcon _notifyIcon;
+    private readonly ToolStripItem _accountItem;
+    private bool _isLoggedIn;
+
+    /// <summary>Raised when the user picks "Login…" while logged out.</summary>
     public event EventHandler? OpenLoginRequested;
-    /// <summary>Raised when the user picks "Settings".</summary>
+    /// <summary>Raised when the user picks "Settings", or "Account" while logged in.</summary>
     public event EventHandler? OpenSettingsRequested;
     /// <summary>Raised when the user picks "Exit".</summary>
     public event EventHandler? ExitRequested;
@@ -27,7 +35,7 @@ internal sealed class TrayIconController : IDisposable
     public TrayIconController(string displayName, IReadOnlyList<TrayMenuItem>? additionalMenuItems = null)
     {
         var menu = new ContextMenuStrip();
-        AddItem(menu, "Login / Account", () => OpenLoginRequested?.Invoke(this, EventArgs.Empty));
+        _accountItem = AddItem(menu, LoginLabel, OnAccountClicked);
         AddItem(menu, "Settings", () => OpenSettingsRequested?.Invoke(this, EventArgs.Empty));
 
         if (additionalMenuItems is { Count: > 0 })
@@ -64,8 +72,21 @@ internal sealed class TrayIconController : IDisposable
     /// <param name="menu">The context menu to add the item to.</param>
     /// <param name="label">The item's text, also reported if its action fails.</param>
     /// <param name="onClick">What the item does when clicked.</param>
-    private void AddItem(ContextMenuStrip menu, string label, Action onClick) =>
+    /// <returns>The added menu item.</returns>
+    private ToolStripItem AddItem(ContextMenuStrip menu, string label, Action onClick) =>
         menu.Items.Add(label, null, (_, _) => RunSafely(label, onClick));
+
+    /// <summary>The Login / Account item: opens the Login window while logged out, Settings while logged in.</summary>
+    private void OnAccountClicked() =>
+        (_isLoggedIn ? OpenSettingsRequested : OpenLoginRequested)?.Invoke(this, EventArgs.Empty);
+
+    /// <summary>Relabels the first menu item for the login state: "Login…" when logged out, "Account" when logged in.</summary>
+    /// <param name="isLoggedIn">Whether the app currently holds a login.</param>
+    public void SetLoggedIn(bool isLoggedIn)
+    {
+        _isLoggedIn = isLoggedIn;
+        _accountItem.Text = isLoggedIn ? AccountLabel : LoginLabel;
+    }
 
     // A menu click runs on the WinForms message loop, where an escaping exception would bring up
     // WinForms' crash dialog: report it through MenuItemFailed instead and keep the tray running.
