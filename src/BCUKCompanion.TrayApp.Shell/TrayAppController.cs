@@ -223,7 +223,12 @@ internal sealed class TrayAppController : IDisposable
         _settingsWindow.LoggedOut += (_, _) =>
         {
             _trayIcon.SetLoggedIn(_companionClient.IsLoggedIn);
-            ResetConnectionStatus();
+            // Not if a login saved meanwhile (e.g. from the open Login window) has already connected.
+            if (!_companionClient.IsLoggedIn)
+            {
+                ResetConnectionStatus();
+            }
+
             ShowLoginWindow();
         };
         _settingsWindow.Closed += (_, _) => _settingsWindow = null;
@@ -396,6 +401,12 @@ internal sealed class TrayAppController : IDisposable
         {
             // A handler queued before a server change can run after it; only the current stream counts.
             if (sender is not null && !ReferenceEquals(sender, _companionClient.Events))
+            {
+                return;
+            }
+
+            // A listen loop stopped by log out can still raise Connected once; there's no login to be connected with.
+            if (state == CompanionConnectionState.Connected && !_companionClient.IsLoggedIn)
             {
                 return;
             }

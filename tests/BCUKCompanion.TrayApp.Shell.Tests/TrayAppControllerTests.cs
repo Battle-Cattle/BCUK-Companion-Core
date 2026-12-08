@@ -290,12 +290,62 @@ public sealed class TrayAppControllerTests : IDisposable
         {
             using var controller = Controller();
             controller.Start();
+            controller.Client.SetManualToken("token");
 
             controller.OnConnectionStateChanged(new object(), CompanionConnectionState.Connected);
             Assert.Equal("Test Companion", controller.TrayIcon.NotifyIcon.Text);
 
             controller.OnConnectionStateChanged(controller.Client.Events, CompanionConnectionState.Connected);
             Assert.Equal("Test Companion — Connected", controller.TrayIcon.NotifyIcon.Text);
+        });
+    }
+
+    [SkippableFact]
+    public void ALoginDuringLogOut_KeepsItsConnectionStatus()
+    {
+        WindowsOnly.Skip();
+        SaveToken("old-token");
+        WpfTest.Run(async () =>
+        {
+            using var controller = Controller();
+            controller.Start();
+            controller.OnConnectionStateChanged(controller.Client.Events, CompanionConnectionState.Connected);
+            controller.ShowSettingsWindow();
+
+            // While the bot is asked to revoke the old token, a new login is saved (e.g. from the Login window).
+            bot.Respond = request =>
+            {
+                if (request.RequestUri?.AbsolutePath == "/api/companion/token/revoke")
+                {
+                    new DpapiFileTokenStore(AppPaths.TokenFile).Save("new-token");
+                    return RouteHttpHandler.Json("{}");
+                }
+
+                return RouteHttpHandler.Json("{}", HttpStatusCode.ServiceUnavailable);
+            };
+            WpfTest.Click(controller.SettingsWindow!.LogOutButton);
+            await WpfTest.WaitUntil(() => controller.LoginWindow is not null);
+
+            Assert.True(controller.Client.IsLoggedIn);
+            Assert.Equal("Account", MenuItems(controller)[0].Text);
+            Assert.Equal("Test Companion — Connected", controller.TrayIcon.NotifyIcon.Text);
+        });
+    }
+
+    [SkippableFact]
+    public void AConnectedUpdateAfterLogOut_IsIgnored()
+    {
+        WindowsOnly.Skip();
+        WpfTest.Run(() =>
+        {
+            using var controller = Controller();
+            controller.Start();
+            Assert.False(controller.Client.IsLoggedIn);
+
+            // The loop stopped by log out raising Connected one last time.
+            controller.OnConnectionStateChanged(controller.Client.Events, CompanionConnectionState.Connected);
+
+            Assert.Equal("Test Companion", controller.TrayIcon.NotifyIcon.Text);
         });
     }
 
@@ -324,6 +374,7 @@ public sealed class TrayAppControllerTests : IDisposable
         {
             using var controller = Controller();
             controller.Start();
+            controller.Client.SetManualToken("token");
 
             controller.OnConnectionStateChanged(null, CompanionConnectionState.Connected);
             Assert.Equal("Test Companion — Connected", controller.TrayIcon.NotifyIcon.Text);
