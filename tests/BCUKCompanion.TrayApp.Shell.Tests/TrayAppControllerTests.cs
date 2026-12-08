@@ -240,8 +240,9 @@ public sealed class TrayAppControllerTests : IDisposable
             locked.Dispose();
             controller.ShowSettingsWindow();
             WpfTest.Click(controller.SettingsWindow!.LogOutButton);
-            await WpfTest.WaitUntil(() => !controller.Client.IsLoggedIn);
-            Assert.Equal(System.Windows.Visibility.Collapsed, controller.LoginWindow!.LoggedInText.Visibility);
+            // The LoggedOut handler runs after the token is cleared, so wait for the label itself.
+            await WpfTest.WaitUntil(() => controller.LoginWindow!.LoggedInText.Visibility == System.Windows.Visibility.Collapsed);
+            Assert.False(controller.Client.IsLoggedIn);
         });
     }
 
