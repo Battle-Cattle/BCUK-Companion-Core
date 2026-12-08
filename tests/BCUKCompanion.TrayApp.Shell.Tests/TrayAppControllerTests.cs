@@ -304,27 +304,25 @@ public sealed class TrayAppControllerTests : IDisposable
     public void ALoginDuringLogOut_KeepsItsConnectionStatus()
     {
         WindowsOnly.Skip();
-        SaveToken("old-token");
         WpfTest.Run(async () =>
         {
+            // Logged in without a listen loop running, so only the states this test raises change the status.
             using var controller = Controller();
             controller.Start();
+            controller.Client.SetManualToken("old-token");
             controller.OnConnectionStateChanged(controller.Client.Events, CompanionConnectionState.Connected);
             controller.ShowSettingsWindow();
 
             // While the bot is asked to revoke the old token, a new login is saved (e.g. from the Login window).
-            bot.Respond = request =>
+            bot.Respond = _ =>
             {
-                if (request.RequestUri?.AbsolutePath == "/api/companion/token/revoke")
-                {
-                    new DpapiFileTokenStore(AppPaths.TokenFile).Save("new-token");
-                    return RouteHttpHandler.Json("{}");
-                }
-
-                return RouteHttpHandler.Json("{}", HttpStatusCode.ServiceUnavailable);
+                new DpapiFileTokenStore(AppPaths.TokenFile).Save("new-token");
+                return RouteHttpHandler.Json("{}");
             };
             WpfTest.Click(controller.SettingsWindow!.LogOutButton);
-            await WpfTest.WaitUntil(() => controller.LoginWindow is not null);
+
+            // A confirmed revoke closes Settings, after the log-out handler has run.
+            await WpfTest.WaitUntil(() => controller.SettingsWindow is null);
 
             Assert.True(controller.Client.IsLoggedIn);
             Assert.Equal("Account", MenuItems(controller)[0].Text);
