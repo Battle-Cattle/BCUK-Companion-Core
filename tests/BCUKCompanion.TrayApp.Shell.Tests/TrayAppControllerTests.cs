@@ -184,12 +184,17 @@ public sealed class TrayAppControllerTests : IDisposable
             Assert.True(controller.Client.IsLoggedIn);
             Assert.Null(controller.LoginWindow);
 
+            controller.OnConnectionStateChanged(controller.Client.Events, CompanionConnectionState.Connected);
             controller.ShowSettingsWindow();
             Assert.NotNull(controller.SettingsWindow);
-            WpfTest.Click(controller.SettingsWindow.LogOutButton);
+            var settings = controller.SettingsWindow;
+            WpfTest.Click(settings.LogOutButton);
 
             await WpfTest.WaitUntil(() => controller.LoginWindow is not null);
             Assert.False(controller.Client.IsLoggedIn);
+            Assert.Equal("Test Companion — Disconnected", controller.TrayIcon.NotifyIcon.Text);
+            Assert.Equal("Status: not connected", settings.ConnectionStatusText.Text);
+            Assert.Equal("Login…", MenuItems(controller)[0].Text);
         });
     }
 
@@ -226,6 +231,17 @@ public sealed class TrayAppControllerTests : IDisposable
             await WpfTest.WaitUntil(() => controller.LoginWindow is not null);
             Assert.StartsWith("Test Companion: Couldn't discard the rejected login:", Balloon(controller));
             Assert.True(controller.Client.IsLoggedIn);
+
+            // The token is still there, so the tray and the Login window must both say logged in.
+            Assert.Equal("Account", MenuItems(controller)[0].Text);
+            Assert.Equal(System.Windows.Visibility.Visible, controller.LoginWindow!.LoggedInText.Visibility);
+
+            // Once the lock is released, logging out through Settings refreshes the reused Login window.
+            locked.Dispose();
+            controller.ShowSettingsWindow();
+            WpfTest.Click(controller.SettingsWindow!.LogOutButton);
+            await WpfTest.WaitUntil(() => !controller.Client.IsLoggedIn);
+            Assert.Equal(System.Windows.Visibility.Collapsed, controller.LoginWindow!.LoggedInText.Visibility);
         });
     }
 
@@ -262,6 +278,23 @@ public sealed class TrayAppControllerTests : IDisposable
 
             Assert.True(controller.Client.IsLoggedIn);
             Assert.Equal("Account", MenuItems(controller)[0].Text);
+        });
+    }
+
+    [SkippableFact]
+    public void AConnectionUpdateFromAReplacedStream_IsIgnored()
+    {
+        WindowsOnly.Skip();
+        WpfTest.Run(() =>
+        {
+            using var controller = Controller();
+            controller.Start();
+
+            controller.OnConnectionStateChanged(new object(), CompanionConnectionState.Connected);
+            Assert.Equal("Test Companion", controller.TrayIcon.NotifyIcon.Text);
+
+            controller.OnConnectionStateChanged(controller.Client.Events, CompanionConnectionState.Connected);
+            Assert.Equal("Test Companion — Connected", controller.TrayIcon.NotifyIcon.Text);
         });
     }
 

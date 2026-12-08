@@ -192,6 +192,8 @@ internal sealed class TrayAppController : IDisposable
     {
         if (_loginWindow is not null)
         {
+            // Its state line may be stale, e.g. a token that couldn't be deleted was cleared since.
+            _loginWindow.RefreshLoginState();
             _loginWindow.Activate();
             return;
         }
@@ -220,7 +222,8 @@ internal sealed class TrayAppController : IDisposable
         _settingsWindow = new SettingsWindow(_companionClient, _settings, _isConnected) { Title = $"{_options.DisplayName} — Settings" };
         _settingsWindow.LoggedOut += (_, _) =>
         {
-            _trayIcon.SetLoggedIn(false);
+            _trayIcon.SetLoggedIn(_companionClient.IsLoggedIn);
+            ResetConnectionStatus();
             ShowLoginWindow();
         };
         _settingsWindow.Closed += (_, _) => _settingsWindow = null;
@@ -271,9 +274,7 @@ internal sealed class TrayAppController : IDisposable
         DetachClientEvents(oldClient);
         if (!sameServer)
         {
-            _isConnected = false;
-            _trayIcon.SetStatus(_options.DisplayName, CompanionConnectionState.Disconnected.ToString());
-            _settingsWindow?.UpdateConnectionStatus(false);
+            ResetConnectionStatus();
         }
 
         if (oldServerRevoke is null)
@@ -297,6 +298,14 @@ internal sealed class TrayAppController : IDisposable
         {
             _companionClient.StartListening();
         }
+    }
+
+    /// <summary>Shows "disconnected" on the tray and in an open Settings window, for when the client stops listening without raising a state change.</summary>
+    private void ResetConnectionStatus()
+    {
+        _isConnected = false;
+        _trayIcon.SetStatus(_options.DisplayName, CompanionConnectionState.Disconnected.ToString());
+        _settingsWindow?.UpdateConnectionStatus(false);
     }
 
     /// <summary>Stops a replaced client's events reaching the tray.</summary>
@@ -379,12 +388,18 @@ internal sealed class TrayAppController : IDisposable
     internal void SaveLastActivityEventId(string activityKey, long id) => _lastActivityEventIds.Save(activityKey, id);
 
     /// <summary>Shows the connection state on the tray icon; a rejected token is discarded and the Login window opened.</summary>
-    /// <param name="sender">The client's event stream (unused).</param>
+    /// <param name="sender">The event stream that raised it; an update from a replaced client's stream is ignored.</param>
     /// <param name="state">The stream's new connection state.</param>
     internal void OnConnectionStateChanged(object? sender, CompanionConnectionState state)
     {
         _environment.Dispatcher.Invoke(() =>
         {
+            // A handler queued before a server change can run after it; only the current stream counts.
+            if (sender is not null && !ReferenceEquals(sender, _companionClient.Events))
+            {
+                return;
+            }
+
             _isConnected = state == CompanionConnectionState.Connected;
             _trayIcon.SetStatus(_options.DisplayName, state.ToString());
             _settingsWindow?.UpdateConnectionStatus(_isConnected);
@@ -407,7 +422,8 @@ internal sealed class TrayAppController : IDisposable
     {
         if (LoginCleanup.DiscardRejectedLogin(_companionClient, text => _trayIcon.ShowBalloon(_options.DisplayName, text)))
         {
-            _trayIcon.SetLoggedIn(false);
+            // Still logged in if the rejected token couldn't be deleted.
+            _trayIcon.SetLoggedIn(_companionClient.IsLoggedIn);
             ShowLoginWindow();
         }
     }
