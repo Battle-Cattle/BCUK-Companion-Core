@@ -19,7 +19,7 @@ public sealed class DelayActionEditor : EventActionEditor
             Margin = new Thickness(0, 0, 0, 8),
             Children =
             {
-                new TextBlock { Text = $"Delay (seconds, {DelayAction.MinDelaySeconds}-{DelayAction.MaxDelaySeconds})" },
+                new TextBlock { Text = string.Create(CultureInfo.InvariantCulture, $"Delay (seconds, {DelayAction.MinDelaySeconds}-{DelayAction.MaxDelaySeconds}; fractions like 0.05 allowed)") },
                 delayBox,
             },
         };
@@ -42,16 +42,18 @@ public sealed class DelayActionEditor : EventActionEditor
     /// <summary>Shows an existing action's delay.</summary>
     /// <param name="action">A <see cref="DelayAction"/>.</param>
     public override void Load(IEventAction action) =>
-        delayBox.Text = ((DelayAction)action).DelaySeconds.ToString(CultureInfo.CurrentCulture);
+        delayBox.Text = ((DelayAction)action).DelaySeconds.ToString(CultureInfo.InvariantCulture);
 
-    /// <summary>Builds a Delay action from the text box, which must hold a whole number (its range is checked by <see cref="DelayAction.Validate"/>).</summary>
+    /// <summary>Builds a Delay action from the text box, which must hold a number of seconds, fractions allowed, written with "." or the current culture's separator (its range is checked by <see cref="DelayAction.Validate"/>).</summary>
     /// <param name="error">Why the input can't be used, when null is returned.</param>
-    /// <returns>The new <see cref="DelayAction"/>, or null when the text isn't a whole number.</returns>
+    /// <returns>The new <see cref="DelayAction"/>, or null when the text isn't a number.</returns>
     public override IEventAction? TryBuild(out string? error)
     {
-        if (!int.TryParse(delayBox.Text.Trim(), NumberStyles.Integer, CultureInfo.CurrentCulture, out var seconds))
+        var text = delayBox.Text.Trim();
+        if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var seconds)
+            && !double.TryParse(text, NumberStyles.Float, CultureInfo.CurrentCulture, out seconds))
         {
-            error = "Enter a whole number of seconds.";
+            error = "Enter a number of seconds, e.g. 0.05 or 5.";
             return null;
         }
 
