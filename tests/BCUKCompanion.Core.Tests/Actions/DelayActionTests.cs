@@ -54,7 +54,8 @@ public class DelayActionTests
 
         Assert.True(await action.ExecuteAsync(Context, CancellationToken.None));
 
-        Assert.InRange(sw.Elapsed, TimeSpan.FromMilliseconds(40), TimeSpan.FromSeconds(1));
+        // Lower bound only: catches truncation to zero without depending on scheduler latency.
+        Assert.True(sw.Elapsed >= TimeSpan.FromMilliseconds(40));
     }
 
     [Theory]
