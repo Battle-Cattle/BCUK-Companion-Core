@@ -80,6 +80,20 @@ public class EventActionJsonConverterTests
         Assert.Equal("hello", action.Message);
     }
 
+    [Theory]
+    [InlineData("""{"kind":"delay","DelaySeconds":5}""", 5)]
+    [InlineData("""{"kind":"delay","DelaySeconds":0.05}""", 0.05)]
+    public void DelayAction_RoundTripsWholeAndFractionalSeconds(string json, double expected)
+    {
+        var options = CreateOptions(new EventActionTypeRegistry());
+
+        var action = Assert.IsType<DelayAction>(JsonSerializer.Deserialize<IEventAction>(json, options));
+        Assert.Equal(expected, action.DelaySeconds);
+
+        var reloaded = Assert.IsType<DelayAction>(JsonSerializer.Deserialize<IEventAction>(JsonSerializer.Serialize<IEventAction>(action, options), options));
+        Assert.Equal(expected, reloaded.DelaySeconds);
+    }
+
     [Fact]
     public void Write_EmitsKindAsFirstLowercaseProperty()
     {

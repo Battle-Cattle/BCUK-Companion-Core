@@ -71,12 +71,19 @@ public sealed class ActionEditorDialogTests
             Assert.Equal(5, Assert.IsType<DelayAction>(editor.TryBuild(out _)).DelaySeconds);
 
             editor.Load(new DelayAction { DelaySeconds = 12 });
-            Assert.Equal(12.ToString(CultureInfo.CurrentCulture), WpfTest.All<TextBox>(editor.View).Single().Text);
+            Assert.Equal("12", WpfTest.All<TextBox>(editor.View).Single().Text);
             Assert.Equal(12, Assert.IsType<DelayAction>(editor.TryBuild(out _)).DelaySeconds);
 
             WpfTest.All<TextBox>(editor.View).Single().Text = "soon";
             Assert.Null(editor.TryBuild(out var error));
-            Assert.Equal("Enter a whole number of seconds.", error);
+            Assert.Equal("Enter a number of seconds, e.g. 0.05 or 5.", error);
+
+            editor.Load(new DelayAction { DelaySeconds = 0.05 });
+            Assert.Equal("0.05", WpfTest.All<TextBox>(editor.View).Single().Text);
+            Assert.Equal(0.05, Assert.IsType<DelayAction>(editor.TryBuild(out _)).DelaySeconds);
+
+            WpfTest.All<TextBox>(editor.View).Single().Text = " 0.5 ";
+            Assert.Equal(0.5, Assert.IsType<DelayAction>(editor.TryBuild(out _)).DelaySeconds);
         });
     }
 
