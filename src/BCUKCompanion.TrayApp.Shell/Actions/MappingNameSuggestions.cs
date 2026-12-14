@@ -115,7 +115,7 @@ internal sealed class MappingNameSuggestions
         }
 
         string reason = commands ? "Not companion-enabled" : "Paused";
-        return $"{reason} (can't be selected): {string.Join(", ", unavailable)}\n{hint}";
+        return $"{reason} (can't trigger events): {string.Join(", ", unavailable)}\n{hint}";
     }
 
     /// <summary>

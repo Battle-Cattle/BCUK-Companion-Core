@@ -395,8 +395,14 @@ public sealed class EventActionMappingsWindowTests : IDisposable
             fail = false;
             window.ClickRefresh();
             await window.PendingServerRefresh;
-            Assert.Contains("Paused (can't be selected): Paused", window.Notice);
+            Assert.Contains("Paused (can't trigger events): Paused", window.Notice);
             Assert.Contains("Hydrate", (IEnumerable<string>)window.TitleCombo.ItemsSource);
+
+            window.TitleCombo.Text = "Hydrate";
+            window.ClickRefresh();
+            Assert.Equal("Hydrate", window.TitleCombo.Text); // a live-only name survives the local-only update
+            await window.PendingServerRefresh;
+            Assert.Equal("Hydrate", window.TitleCombo.Text);
         });
     }
 

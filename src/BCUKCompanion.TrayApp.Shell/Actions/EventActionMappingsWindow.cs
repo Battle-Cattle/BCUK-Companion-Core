@@ -260,8 +260,8 @@ public abstract class EventActionMappingsWindow<TConfig> : Window where TConfig 
     {
         Task? liveFetch = suggestions.Refresh(
             SelectedKind,
-            names => RewardTitleCombo.ItemsSource = names,
-            ShowLiveSuggestions,
+            ShowSuggestions,
+            ShowSuggestions,
             ShowSuggestionNotice);
         if (liveFetch is not null)
         {
@@ -277,9 +277,9 @@ public abstract class EventActionMappingsWindow<TConfig> : Window where TConfig 
         SuggestionNotice.Visibility = notice.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    /// <summary>Shows the live suggestions, keeping whatever the user has typed in <see cref="RewardTitleCombo"/>.</summary>
-    /// <param name="titles">The merged live and already-mapped names.</param>
-    private void ShowLiveSuggestions(List<string> titles)
+    /// <summary>Shows the suggestions, keeping whatever the user has typed in <see cref="RewardTitleCombo"/>.</summary>
+    /// <param name="titles">The names to suggest.</param>
+    private void ShowSuggestions(List<string> titles)
     {
         // Preserve whatever the user has already typed: RewardTitleCombo is editable, and WPF
         // can clear its Text when a fresh ItemsSource assignment invalidates the current

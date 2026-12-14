@@ -119,7 +119,7 @@ public sealed class MappingNameSuggestionsTests : IDisposable
 
         await Refresh(suggestions, EventActionTriggerKind.Command)!;
 
-        Assert.Contains("Not companion-enabled (can't be selected): ChatOnly", notices[^1]);
+        Assert.Contains("Not companion-enabled (can't trigger events): ChatOnly", notices[^1]);
         Assert.Contains("'companion enabled' is ticked", notices[^1]);
         Assert.DoesNotContain("ChatOnly", Assert.Single(live));
     }
@@ -131,7 +131,7 @@ public sealed class MappingNameSuggestionsTests : IDisposable
 
         await Refresh(suggestions)!;
 
-        Assert.Contains("Paused (can't be selected): Paused", notices[^1]);
+        Assert.Contains("Paused (can't trigger events): Paused", notices[^1]);
     }
 
     [Fact]
@@ -141,7 +141,7 @@ public sealed class MappingNameSuggestionsTests : IDisposable
 
         await Refresh(suggestions, EventActionTriggerKind.Command)!;
 
-        Assert.DoesNotContain("can't be selected", notices[^1]);
+        Assert.DoesNotContain("can't trigger events", notices[^1]);
         Assert.StartsWith("Commands appear here", notices[^1]);
     }
 
