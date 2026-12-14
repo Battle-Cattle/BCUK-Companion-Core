@@ -31,14 +31,16 @@ internal sealed class MappingNameSuggestions
     /// <summary>
     /// Hands <paramref name="showMappedNames"/> the names already mapped for <paramref name="kind"/>
     /// straight away, then, when a logged-in client is available, fetches the live names and hands
-    /// <paramref name="showLiveNames"/> them merged with the mapped ones — unless the fetch fails or
-    /// a later refresh has started by the time it finishes.
+    /// <paramref name="showLiveNames"/> them merged with the mapped ones — unless a later refresh has
+    /// started by the time the fetch finishes. <paramref name="showNotice"/> explains what the lists
+    /// leave out or why they're short: not logged in, fetch failed, or entries the bot has switched off.
     /// </summary>
     /// <param name="kind">Whether to suggest reward titles or command names.</param>
     /// <param name="showMappedNames">Shows the local-only suggestion list.</param>
     /// <param name="showLiveNames">Shows the merged live suggestion list; called on the thread that called this method when it has a synchronization context.</param>
+    /// <param name="showNotice">Shows a note under the suggestions (empty to clear it).</param>
     /// <returns>The live fetch, which never faults, or null when there's no logged-in client to fetch with.</returns>
-    public Task? Refresh(EventActionTriggerKind kind, Action<List<string>> showMappedNames, Action<List<string>> showLiveNames)
+    public Task? Refresh(EventActionTriggerKind kind, Action<List<string>> showMappedNames, Action<List<string>> showLiveNames, Action<string> showNotice)
     {
         // Increment unconditionally, even when there's no logged-in client below: otherwise a
         // refresh that finds no client doesn't invalidate an earlier in-flight fetch, which can
@@ -47,54 +49,100 @@ internal sealed class MappingNameSuggestions
         int sequence = ++_sequence;
         showMappedNames(_editor.MappedNames(kind).ToList());
 
+        if (_getCompanionClient is null)
+        {
+            showNotice(string.Empty);
+            return null;
+        }
+
         // Best-effort enhancement: if we have a logged-in companion client, replace the
         // local-only suggestion list above with the live reward (or command) catalog once it arrives.
-        return _getCompanionClient?.Invoke() is { IsLoggedIn: true } client
-            ? ShowLiveNamesAsync(client, kind, sequence, showLiveNames)
-            : null;
+        if (_getCompanionClient() is not { IsLoggedIn: true } client)
+        {
+            showNotice($"Log in to load {NounFor(kind)}.");
+            return null;
+        }
+
+        showNotice(string.Empty);
+        return ShowLiveNamesAsync(client, kind, sequence, showLiveNames, showNotice);
     }
+
+    /// <summary>The plural noun for what <paramref name="kind"/> suggests.</summary>
+    /// <param name="kind">Whether names are reward titles or command names.</param>
+    /// <returns>"commands" or "rewards".</returns>
+    private static string NounFor(EventActionTriggerKind kind) =>
+        kind == EventActionTriggerKind.Command ? "commands" : "rewards";
 
     /// <summary>
     /// Fetches the live names for <paramref name="kind"/>: enabled reward titles, or the
-    /// advanced commands that send events to this app.
+    /// advanced commands that send events to this app, plus the ones the bot is holding back.
     /// </summary>
     /// <param name="client">The logged-in client to query the bot with.</param>
     /// <param name="kind">Whether to fetch reward titles or command names.</param>
-    /// <returns>A task that completes with the names; it faults if the bot can't be reached.</returns>
-    internal static async Task<IEnumerable<string>> FetchNamesAsync(CompanionClient client, EventActionTriggerKind kind)
+    /// <returns>A task that completes with the usable names and the unusable ones (paused rewards, commands that aren't companion-enabled); it faults if the bot can't be reached.</returns>
+    internal static async Task<(IReadOnlyList<string> Usable, IReadOnlyList<string> Unavailable)> FetchNamesAsync(CompanionClient client, EventActionTriggerKind kind)
     {
         if (kind == EventActionTriggerKind.Command)
         {
             IReadOnlyList<AdvancedCommand> commands = await client.GetAdvancedCommandsAsync().ConfigureAwait(true);
-            return commands.Where(c => c.CompanionEnabled).Select(c => c.Name);
+            return (
+                commands.Where(c => c.CompanionEnabled).Select(c => c.Name).ToList(),
+                commands.Where(c => !c.CompanionEnabled).Select(c => c.Name).ToList());
         }
 
         IReadOnlyList<Reward> rewards = await client.GetRewardsAsync().ConfigureAwait(true);
-        return rewards.Where(r => r.IsEnabled).Select(r => r.Title);
+        return (
+            rewards.Where(r => r.IsEnabled).Select(r => r.Title).ToList(),
+            rewards.Where(r => !r.IsEnabled).Select(r => r.Title).ToList());
+    }
+
+    /// <summary>
+    /// Builds the note shown once names have loaded: how to get missing entries to appear, and
+    /// which ones are currently left out.
+    /// </summary>
+    /// <param name="kind">Whether the names are reward titles or command names.</param>
+    /// <param name="unavailable">Names the bot returned but that can't trigger events.</param>
+    /// <returns>The note text.</returns>
+    internal static string BuildNotice(EventActionTriggerKind kind, IReadOnlyList<string> unavailable)
+    {
+        bool commands = kind == EventActionTriggerKind.Command;
+        string hint = commands
+            ? "Commands appear here once 'companion enabled' is ticked for them on the bot's web panel."
+            : "Rewards appear here once they're enabled on the bot's web panel.";
+        if (unavailable.Count == 0)
+        {
+            return hint;
+        }
+
+        string reason = commands ? "Not companion-enabled" : "Paused";
+        return $"{reason} (can't trigger events): {string.Join(", ", unavailable)}\n{hint}";
     }
 
     /// <summary>
     /// Shows the server's rewards or commands (per <paramref name="kind"/>) plus the already-mapped
-    /// names, unless the fetch fails or a newer refresh (<paramref name="sequence"/>) has started.
+    /// names and a note on what's left out, or the failure reason, unless a newer refresh
+    /// (<paramref name="sequence"/>) has started.
     /// </summary>
     /// <param name="client">The logged-in client to query the bot with.</param>
     /// <param name="kind">Whether to fetch reward titles or command names.</param>
     /// <param name="sequence">The refresh number this fetch belongs to; its result is dropped if a later refresh has started.</param>
     /// <param name="showLiveNames">Shows the merged suggestion list.</param>
+    /// <param name="showNotice">Shows the note under the suggestions.</param>
     /// <returns>A task that completes once the suggestions are shown or skipped; it never faults.</returns>
-    private async Task ShowLiveNamesAsync(CompanionClient client, EventActionTriggerKind kind, int sequence, Action<List<string>> showLiveNames)
+    private async Task ShowLiveNamesAsync(CompanionClient client, EventActionTriggerKind kind, int sequence, Action<List<string>> showLiveNames, Action<string> showNotice)
     {
-        IEnumerable<string> names;
+        (IReadOnlyList<string> usable, IReadOnlyList<string> unavailable) names;
+        string? failure = null;
         try
         {
             names = await FetchNamesAsync(client, kind).ConfigureAwait(true);
         }
-        catch (Exception)
+        catch (Exception ex)
         {
             // Server unreachable, token expired, etc. — the local-only suggestions shown by
-            // Refresh() stand; there's no dedicated retry here since the user can always type
-            // a title that isn't in the list.
-            return;
+            // Refresh() stand, and the user can always type a title that isn't in the list.
+            names = ([], []);
+            failure = ex.Message;
         }
 
         if (sequence != _sequence)
@@ -104,6 +152,14 @@ internal sealed class MappingNameSuggestions
             return;
         }
 
-        showLiveNames(_editor.MergeSuggestions(names, kind));
+        if (failure is not null)
+        {
+            showNotice($"Couldn't load {NounFor(kind)}: {failure}");
+            return;
+        }
+
+        // Names already mapped stay selectable even when the bot now holds them back.
+        showLiveNames(_editor.MergeSuggestions(names.usable, kind));
+        showNotice(BuildNotice(kind, names.unavailable));
     }
 }
