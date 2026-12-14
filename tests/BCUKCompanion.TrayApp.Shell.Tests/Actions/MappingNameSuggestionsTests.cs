@@ -31,6 +31,7 @@ public sealed class MappingNameSuggestionsTests : IDisposable
     private readonly List<CompanionClient> clients = [];
     private readonly List<List<string>> mapped = [];
     private readonly List<List<string>> live = [];
+    private readonly List<string> notices = [];
 
     public void Dispose()
     {
@@ -51,7 +52,7 @@ public sealed class MappingNameSuggestionsTests : IDisposable
         new(request => RouteHttpHandler.Json(request.RequestUri!.AbsolutePath == "/api/companion/commands" ? commands : rewards));
 
     private Task? Refresh(MappingNameSuggestions suggestions, EventActionTriggerKind kind = EventActionTriggerKind.Reward) =>
-        suggestions.Refresh(kind, mapped.Add, live.Add);
+        suggestions.Refresh(kind, mapped.Add, live.Add, notices.Add);
 
     [Fact]
     public void WithoutAClient_ShowsOnlyTheMappedNames()
@@ -108,6 +109,58 @@ public sealed class MappingNameSuggestionsTests : IDisposable
 
         Assert.Single(mapped);
         Assert.Empty(live);
+        Assert.StartsWith("Couldn't load rewards: ", notices[^1]);
+    }
+
+    [Fact]
+    public async Task Commands_ListTheOnesThatAreNotCompanionEnabledInTheNotice()
+    {
+        var suggestions = new MappingNameSuggestions(editor, () => Client(Answering()));
+
+        await Refresh(suggestions, EventActionTriggerKind.Command)!;
+
+        Assert.Contains("Not companion-enabled (can't be selected): ChatOnly", notices[^1]);
+        Assert.Contains("'companion enabled' is ticked", notices[^1]);
+        Assert.DoesNotContain("ChatOnly", Assert.Single(live));
+    }
+
+    [Fact]
+    public async Task Rewards_ListThePausedOnesInTheNotice()
+    {
+        var suggestions = new MappingNameSuggestions(editor, () => Client(Answering()));
+
+        await Refresh(suggestions)!;
+
+        Assert.Contains("Paused (can't be selected): Paused", notices[^1]);
+    }
+
+    [Fact]
+    public async Task WhenNothingIsHeldBack_TheNoticeIsJustTheHint()
+    {
+        var suggestions = new MappingNameSuggestions(editor, () => Client(Answering(commands: """{"ok":true,"commands":[{"id":1,"name":"Hydrate","companionEnabled":true}]}""")));
+
+        await Refresh(suggestions, EventActionTriggerKind.Command)!;
+
+        Assert.DoesNotContain("can't be selected", notices[^1]);
+        Assert.StartsWith("Commands appear here", notices[^1]);
+    }
+
+    [Fact]
+    public void WithALoggedOutClient_TheNoticeAsksToLogIn()
+    {
+        var suggestions = new MappingNameSuggestions(editor, () => Client(Answering(), token: null));
+
+        Refresh(suggestions);
+
+        Assert.Equal("Log in to load rewards.", notices[^1]);
+    }
+
+    [Fact]
+    public void WithoutAClient_TheNoticeIsEmpty()
+    {
+        Refresh(new MappingNameSuggestions(editor, null));
+
+        Assert.Equal([string.Empty], notices);
     }
 
     [Fact]
@@ -130,5 +183,6 @@ public sealed class MappingNameSuggestionsTests : IDisposable
 
         Assert.Equal(2, mapped.Count);
         Assert.Empty(live);
+        Assert.DoesNotContain(notices, n => n.StartsWith("Paused"));
     }
 }

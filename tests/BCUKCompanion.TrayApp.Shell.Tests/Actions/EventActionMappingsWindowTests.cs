@@ -61,6 +61,12 @@ public sealed class EventActionMappingsWindowTests : IDisposable
 
         public string Status => StatusText.Text;
 
+        public string Notice => SuggestionNotice.Text;
+
+        public bool NoticeVisible => SuggestionNotice.Visibility == Visibility.Visible;
+
+        public void ClickRefresh() => RefreshSuggestionsButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+
         public IReadOnlyList<EventActionMapping> CurrentMappings => Mappings;
 
         public int Remove(Func<IEventAction, bool> shouldRemove) => RemoveActions(shouldRemove);
@@ -362,6 +368,35 @@ public sealed class EventActionMappingsWindowTests : IDisposable
 
             Assert.Single(handler.Paths);
             Assert.Equal(["Mapped"], (IEnumerable<string>)window.TitleCombo.ItemsSource);
+        });
+    }
+
+    [SkippableFact]
+    public void Suggestions_ExplainALoggedOutStateAndAFailedLoad_AndRefreshRetries()
+    {
+        WindowsOnly.Skip();
+        var fail = true;
+        var handler = new RouteHttpHandler(_ => fail
+            ? RouteHttpHandler.Json("{}", System.Net.HttpStatusCode.InternalServerError)
+            : RouteHttpHandler.Json("""{"ok":true,"rewards":[{"id":"1","title":"Hydrate","isEnabled":true},{"id":"2","title":"Paused","isEnabled":false}]}"""));
+        using var client = new CompanionClient(new Uri("https://bot.example"), new MemoryTokenStore("token"), new HttpClient(handler));
+        CompanionClient? current = null;
+        WpfTest.Run(async () =>
+        {
+            var window = new TestWindow(store, Config(), () => current);
+            Assert.True(window.NoticeVisible);
+            Assert.Equal("Log in to load rewards.", window.Notice);
+
+            current = client;
+            window.ClickRefresh();
+            await window.PendingServerRefresh;
+            Assert.StartsWith("Couldn't load rewards: ", window.Notice);
+
+            fail = false;
+            window.ClickRefresh();
+            await window.PendingServerRefresh;
+            Assert.Contains("Paused (can't be selected): Paused", window.Notice);
+            Assert.Contains("Hydrate", (IEnumerable<string>)window.TitleCombo.ItemsSource);
         });
     }
 

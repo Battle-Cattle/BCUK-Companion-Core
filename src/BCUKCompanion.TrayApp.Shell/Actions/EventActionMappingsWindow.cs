@@ -52,6 +52,18 @@ public abstract class EventActionMappingsWindow<TConfig> : Window where TConfig 
     /// <summary>The reward title or command name for a new mapping, with suggestions (see <see cref="RefreshRewardTitleSuggestions"/>).</summary>
     protected readonly ComboBox RewardTitleCombo = new() { IsEditable = true, Margin = new Thickness(0, 0, 0, 8) };
 
+    /// <summary>Explains the suggestions: not logged in, load failed, or entries the bot holds back; hidden when empty.</summary>
+    protected readonly TextBlock SuggestionNotice = new()
+    {
+        TextWrapping = TextWrapping.Wrap,
+        Foreground = System.Windows.Media.Brushes.Gray,
+        Margin = new Thickness(0, 0, 0, 8),
+        Visibility = Visibility.Collapsed,
+    };
+
+    /// <summary>Reloads the suggestions from the bot.</summary>
+    protected readonly Button RefreshSuggestionsButton = new() { Content = "Refresh", Width = 80, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 8) };
+
     /// <summary>Whether a new mapping matches a channel-point reward or an advanced command.</summary>
     protected readonly ComboBox TriggerKindCombo = new()
     {
@@ -169,6 +181,7 @@ public abstract class EventActionMappingsWindow<TConfig> : Window where TConfig 
         MappingsList.ItemsSource = Mappings;
         MappingsList.SelectionChanged += (_, _) => RefreshActionsList();
         TriggerKindCombo.SelectionChanged += (_, _) => RefreshRewardTitleSuggestions();
+        RefreshSuggestionsButton.Click += (_, _) => RefreshRewardTitleSuggestions();
 
         var addMappingButton = new Button { Content = "Add Mapping", Width = 100, Margin = new Thickness(0, 0, 8, 0) };
         addMappingButton.Click += (_, _) => OnAddMapping();
@@ -193,6 +206,8 @@ public abstract class EventActionMappingsWindow<TConfig> : Window where TConfig 
                 TriggerKindCombo,
                 new TextBlock { Text = "Reward title / command name" },
                 RewardTitleCombo,
+                SuggestionNotice,
+                RefreshSuggestionsButton,
                 mappingButtonsPanel,
                 new TextBlock { Text = "Mappings" },
                 MappingsList,
@@ -246,11 +261,20 @@ public abstract class EventActionMappingsWindow<TConfig> : Window where TConfig 
         Task? liveFetch = suggestions.Refresh(
             SelectedKind,
             names => RewardTitleCombo.ItemsSource = names,
-            ShowLiveSuggestions);
+            ShowLiveSuggestions,
+            ShowSuggestionNotice);
         if (liveFetch is not null)
         {
             PendingServerRefresh = liveFetch;
         }
+    }
+
+    /// <summary>Shows <paramref name="notice"/> under the suggestions, or hides the notice when it's empty.</summary>
+    /// <param name="notice">The note to show.</param>
+    private void ShowSuggestionNotice(string notice)
+    {
+        SuggestionNotice.Text = notice;
+        SuggestionNotice.Visibility = notice.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
     }
 
     /// <summary>Shows the live suggestions, keeping whatever the user has typed in <see cref="RewardTitleCombo"/>.</summary>
