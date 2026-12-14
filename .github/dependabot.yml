@@ -5,6 +5,8 @@ version: 2
 updates:
   - package-ecosystem: "nuget"
     directory: "/"
+    assignees:
+      - "ExpiredMinotaur"
     schedule:
       interval: "daily"
     open-pull-requests-limit: 10
@@ -21,6 +23,8 @@ updates:
 
   - package-ecosystem: "github-actions"
     directory: "/"
+    assignees:
+      - "ExpiredMinotaur"
     schedule:
       interval: "weekly"
     groups:
