@@ -326,6 +326,34 @@ public sealed class CompanionClient : IDisposable
             throw new InvalidOperationException("No companion token saved — log in first.");
         }
 
+        StartListeningWith(token);
+    }
+
+    /// <summary>
+    /// Like <see cref="StartListening"/>, but does nothing when no token is saved, so a caller that
+    /// only wants to resume a loop for a still-logged-in client (e.g. restarting after a fault)
+    /// needn't check <see cref="IsLoggedIn"/> first. Unlike <see cref="IsLoggedIn"/>, a token file
+    /// that can't be read throws, so the caller can report the failed restart.
+    /// </summary>
+    /// <returns>True if a listen loop was started; false if no token is saved.</returns>
+    /// <exception cref="IOException">The token file couldn't be read.</exception>
+    /// <exception cref="UnauthorizedAccessException">The token file couldn't be read.</exception>
+    public bool StartListeningIfLoggedIn()
+    {
+        string? token = _tokenStore.Load();
+        if (token is null)
+        {
+            return false;
+        }
+
+        StartListeningWith(token);
+        return true;
+    }
+
+    /// <summary>Cancels the current listen loop (if any) and starts a new one that connects with <paramref name="token"/>.</summary>
+    /// <param name="token">The saved companion token the new loop authenticates with.</param>
+    private void StartListeningWith(string token)
+    {
         lock (_lifecycleLock)
         {
             Task previousLoop = CancelCurrentLoopLocked();

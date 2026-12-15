@@ -462,9 +462,10 @@ internal sealed class TrayAppController : IDisposable
     /// <param name="client">The client whose listen loop faulted.</param>
     private void RestartListening(CompanionClient client)
     {
-        if (ReferenceEquals(client, _companionClient) && client.IsLoggedIn)
+        if (ReferenceEquals(client, _companionClient))
         {
-            client.StartListening();
+            // Throws if the token file can't be read, so ListenLoopRestarter reports the failed restart.
+            client.StartListeningIfLoggedIn();
         }
     }
 

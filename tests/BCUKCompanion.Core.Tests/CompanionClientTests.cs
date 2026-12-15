@@ -37,11 +37,34 @@ public class CompanionClientTests
     [InlineData(typeof(UnauthorizedAccessException))]
     public void IsLoggedInIsFalseWhenTheTokenFileCannotBeRead(Type exceptionType)
     {
-        using var client = new CompanionClient(new Uri("https://bot.example"), new UnreadableTokenStore((Exception)Activator.CreateInstance(exceptionType)!));
+        using var client = new CompanionClient(new Uri("https://bot.example"), new UnreadableTokenStore(CreateException(exceptionType)));
 
         Assert.False(client.IsLoggedIn);
         Assert.Throws(exceptionType, () => { _ = client.LogoutAsync(); });
+        Assert.Throws(exceptionType, () => client.StartListeningIfLoggedIn());
     }
+
+    [Fact]
+    public void StartListeningIfLoggedInDoesNothingWithoutAToken()
+    {
+        using var client = CreateClient(new FakeTokenStore());
+
+        Assert.False(client.StartListeningIfLoggedIn());
+    }
+
+    [Fact]
+    public void StartListeningIfLoggedInStartsTheLoopWhenATokenIsSaved()
+    {
+        var store = new FakeTokenStore();
+        store.Save("token");
+        using var client = CreateClient(store);
+
+        Assert.True(client.StartListeningIfLoggedIn());
+        client.StopListening();
+    }
+
+    private static Exception CreateException(Type exceptionType) =>
+        Activator.CreateInstance(exceptionType) as Exception ?? throw new InvalidOperationException($"{exceptionType} isn't an exception type.");
 
     private sealed class UnreadableTokenStore(Exception error) : BCUKCompanion.Core.Tokens.ITokenStore
     {
