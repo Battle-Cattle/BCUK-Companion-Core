@@ -413,6 +413,42 @@ public sealed class TrayAppControllerTests : IDisposable
     }
 
     [SkippableFact]
+    public void ListenLoopFault_WithAnUnreadableToken_ReportsTheFailedRestart()
+    {
+        WindowsOnly.Skip();
+        SaveToken("token");
+        WpfTest.Run(() =>
+        {
+            using var controller = Controller();
+            controller.Start();
+
+            using (new FileStream(AppPaths.TokenFile, FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                controller.OnListenLoopFaulted(null, new InvalidOperationException());
+            }
+
+            Assert.StartsWith("Test Companion hit an error: ", Balloon(controller));
+        });
+    }
+
+    [SkippableFact]
+    public void ListenLoopFault_WithNoTokenLeft_RestartsNothingAndReportsNoError()
+    {
+        WindowsOnly.Skip();
+        SaveToken("token");
+        WpfTest.Run(() =>
+        {
+            using var controller = Controller();
+            controller.Start();
+            controller.Client.Logout();
+
+            controller.OnListenLoopFaulted(null, new InvalidOperationException());
+
+            Assert.Equal("Test Companion: Lost connection to the event stream — reconnecting…", Balloon(controller));
+        });
+    }
+
+    [SkippableFact]
     public void AFailingEventSubscriber_IsReportedAsABalloon()
     {
         WindowsOnly.Skip();

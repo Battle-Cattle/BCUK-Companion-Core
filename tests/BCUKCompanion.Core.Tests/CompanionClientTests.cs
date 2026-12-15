@@ -32,6 +32,61 @@ public class CompanionClientTests
         Assert.Equal("botHost", ex.ParamName);
     }
 
+    [Theory]
+    [InlineData(typeof(IOException))]
+    [InlineData(typeof(UnauthorizedAccessException))]
+    public void IsLoggedInIsFalseWhenTheTokenFileCannotBeRead(Type exceptionType)
+    {
+        using var client = new CompanionClient(new Uri("https://bot.example"), new UnreadableTokenStore(CreateException(exceptionType)));
+
+        Assert.False(client.IsLoggedIn);
+        Assert.Throws(exceptionType, () => { _ = client.LogoutAsync(); });
+        Assert.Throws(exceptionType, () => client.StartListeningIfLoggedIn());
+    }
+
+    [Fact]
+    public void StartListeningIfLoggedInDoesNothingWithoutAToken()
+    {
+        using var client = CreateClient(new FakeTokenStore());
+
+        Assert.False(client.StartListeningIfLoggedIn());
+    }
+
+    [Fact]
+    public async Task StartListeningIfLoggedInStartsTheLoopWithTheSavedToken()
+    {
+        var store = new FakeTokenStore();
+        store.Save("saved-token");
+        using var client = CreateClient(store);
+        var usedToken = new TaskCompletionSource<string>();
+        client.ListenLoopOverride = (token, _) =>
+        {
+            usedToken.TrySetResult(token);
+            return Task.CompletedTask;
+        };
+
+        Assert.True(client.StartListeningIfLoggedIn());
+
+        Assert.Equal("saved-token", await usedToken.Task.WaitAsync(TestTimeout));
+        await client.CurrentLoopTask.WaitAsync(TestTimeout);
+    }
+
+    private static Exception CreateException(Type exceptionType) =>
+        Activator.CreateInstance(exceptionType) as Exception ?? throw new InvalidOperationException($"{exceptionType} isn't an exception type.");
+
+    private sealed class UnreadableTokenStore(Exception error) : BCUKCompanion.Core.Tokens.ITokenStore
+    {
+        public string? Load() => throw error;
+
+        public void Save(string token)
+        {
+        }
+
+        public void Clear()
+        {
+        }
+    }
+
     [Fact]
     public void IsLoggedInReflectsTokenStoreState()
     {

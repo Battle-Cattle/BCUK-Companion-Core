@@ -41,8 +41,26 @@ public sealed class CompanionClient : IDisposable
     /// <summary>The live event stream: subscribe to its events before calling <see cref="StartListening"/>.</summary>
     public CompanionEventStream Events { get; }
 
-    /// <summary>Whether a companion token is saved.</summary>
-    public bool IsLoggedIn => _tokenStore.Load() is not null;
+    /// <summary>
+    /// Whether a companion token is saved. A token file that exists but can't be read (locked, or
+    /// an unusable ACL) counts as not logged in rather than throwing, so status checks, including
+    /// the tray app's startup, can't crash. <see cref="LogoutAsync"/> and
+    /// <see cref="DiscardRejectedToken"/> read the token directly and still surface that error.
+    /// </summary>
+    public bool IsLoggedIn
+    {
+        get
+        {
+            try
+            {
+                return _tokenStore.Load() is not null;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return false;
+            }
+        }
+    }
 
     /// <summary>
     /// Raised when the background listen loop ends because
@@ -308,6 +326,34 @@ public sealed class CompanionClient : IDisposable
             throw new InvalidOperationException("No companion token saved — log in first.");
         }
 
+        StartListeningWith(token);
+    }
+
+    /// <summary>
+    /// Like <see cref="StartListening"/>, but does nothing when no token is saved, so a caller that
+    /// only wants to resume a loop for a still-logged-in client (e.g. restarting after a fault)
+    /// needn't check <see cref="IsLoggedIn"/> first. Unlike <see cref="IsLoggedIn"/>, a token file
+    /// that can't be read throws, so the caller can report the failed restart.
+    /// </summary>
+    /// <returns>True if a listen loop was started; false if no token is saved.</returns>
+    /// <exception cref="IOException">The token file couldn't be read.</exception>
+    /// <exception cref="UnauthorizedAccessException">The token file couldn't be read.</exception>
+    public bool StartListeningIfLoggedIn()
+    {
+        string? token = _tokenStore.Load();
+        if (token is null)
+        {
+            return false;
+        }
+
+        StartListeningWith(token);
+        return true;
+    }
+
+    /// <summary>Cancels the current listen loop (if any) and starts a new one that connects with <paramref name="token"/>.</summary>
+    /// <param name="token">The saved companion token the new loop authenticates with.</param>
+    private void StartListeningWith(string token)
+    {
         lock (_lifecycleLock)
         {
             Task previousLoop = CancelCurrentLoopLocked();

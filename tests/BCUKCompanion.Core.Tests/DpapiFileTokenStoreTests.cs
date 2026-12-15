@@ -35,6 +35,36 @@ public class DpapiFileTokenStoreTests
 
     [SkippableFact]
     [Trait("Platform", "Windows")]
+    public void ALockedTokenFileMakesLoadThrowButNotIsLoggedIn()
+    {
+        Skip.IfNot(OperatingSystem.IsWindows(), "DPAPI is only supported on Windows.");
+
+        string path = Path.Combine(Path.GetTempPath(), $"bcuk-companion-test-{Guid.NewGuid()}.bin");
+        var store = new DpapiFileTokenStore(path);
+        using var client = new CompanionClient(new Uri("https://bot.example"), store);
+        try
+        {
+            store.Save("super-secret-token");
+
+            using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                // Load keeps throwing so logout and rejected-token handling see the failure...
+                Assert.Throws<IOException>(() => store.Load());
+
+                // ...but a status check must not, or the tray app crashes at startup.
+                Assert.False(client.IsLoggedIn);
+            }
+
+            Assert.True(client.IsLoggedIn);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [SkippableFact]
+    [Trait("Platform", "Windows")]
     public void ClearRemovesATempFileLeftByAnInterruptedSave()
     {
         Skip.IfNot(OperatingSystem.IsWindows(), "DPAPI is only supported on Windows.");
