@@ -41,8 +41,26 @@ public sealed class CompanionClient : IDisposable
     /// <summary>The live event stream: subscribe to its events before calling <see cref="StartListening"/>.</summary>
     public CompanionEventStream Events { get; }
 
-    /// <summary>Whether a companion token is saved.</summary>
-    public bool IsLoggedIn => _tokenStore.Load() is not null;
+    /// <summary>
+    /// Whether a companion token is saved. A token file that exists but can't be read (locked, or
+    /// an unusable ACL) counts as not logged in rather than throwing, so status checks, including
+    /// the tray app's startup, can't crash. <see cref="LogoutAsync"/> and
+    /// <see cref="DiscardRejectedToken"/> read the token directly and still surface that error.
+    /// </summary>
+    public bool IsLoggedIn
+    {
+        get
+        {
+            try
+            {
+                return _tokenStore.Load() is not null;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return false;
+            }
+        }
+    }
 
     /// <summary>
     /// Raised when the background listen loop ends because

@@ -32,6 +32,30 @@ public class CompanionClientTests
         Assert.Equal("botHost", ex.ParamName);
     }
 
+    [Theory]
+    [InlineData(typeof(IOException))]
+    [InlineData(typeof(UnauthorizedAccessException))]
+    public void IsLoggedInIsFalseWhenTheTokenFileCannotBeRead(Type exceptionType)
+    {
+        using var client = new CompanionClient(new Uri("https://bot.example"), new UnreadableTokenStore((Exception)Activator.CreateInstance(exceptionType)!));
+
+        Assert.False(client.IsLoggedIn);
+        Assert.Throws(exceptionType, () => { _ = client.LogoutAsync(); });
+    }
+
+    private sealed class UnreadableTokenStore(Exception error) : BCUKCompanion.Core.Tokens.ITokenStore
+    {
+        public string? Load() => throw error;
+
+        public void Save(string token)
+        {
+        }
+
+        public void Clear()
+        {
+        }
+    }
+
     [Fact]
     public void IsLoggedInReflectsTokenStoreState()
     {

@@ -26,7 +26,7 @@ public sealed class DpapiFileTokenStore : ITokenStore
     }
 
     /// <summary>Reads and decrypts the saved token.</summary>
-    /// <returns>The token, or null if none is saved or it can't be decrypted (e.g. it was saved by another Windows user). A file that exists but can't be read (locked by an antivirus/backup scan, or an unusable ACL) is also treated as logged out, so callers like <c>IsLoggedIn</c> never throw. <see cref="Save"/> and <see cref="Clear"/> still throw on such errors, so the real problem surfaces when the user logs in again.</returns>
+    /// <returns>The token, or null if none is saved or it can't be decrypted (e.g. it was saved by another Windows user). An I/O or access error reading the file propagates.</returns>
     public string? Load()
     {
         if (!File.Exists(_filePath))
@@ -43,11 +43,6 @@ public sealed class DpapiFileTokenStore : ITokenStore
         catch (CryptographicException)
         {
             // Blob is corrupted or was written by a different user/machine — treat as logged out.
-            return null;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // Locked or inaccessible file: treat as logged out rather than crash callers.
             return null;
         }
     }
