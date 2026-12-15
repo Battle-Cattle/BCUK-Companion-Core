@@ -35,6 +35,31 @@ public class DpapiFileTokenStoreTests
 
     [SkippableFact]
     [Trait("Platform", "Windows")]
+    public void LoadReturnsNullWhenTheTokenFileIsLocked()
+    {
+        Skip.IfNot(OperatingSystem.IsWindows(), "DPAPI is only supported on Windows.");
+
+        string path = Path.Combine(Path.GetTempPath(), $"bcuk-companion-test-{Guid.NewGuid()}.bin");
+        var store = new DpapiFileTokenStore(path);
+        try
+        {
+            store.Save("super-secret-token");
+
+            using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                Assert.Null(store.Load());
+            }
+
+            Assert.Equal("super-secret-token", store.Load());
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [SkippableFact]
+    [Trait("Platform", "Windows")]
     public void ClearRemovesATempFileLeftByAnInterruptedSave()
     {
         Skip.IfNot(OperatingSystem.IsWindows(), "DPAPI is only supported on Windows.");
