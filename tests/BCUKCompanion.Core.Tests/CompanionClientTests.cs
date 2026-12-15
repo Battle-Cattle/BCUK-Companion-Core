@@ -53,14 +53,22 @@ public class CompanionClientTests
     }
 
     [Fact]
-    public void StartListeningIfLoggedInStartsTheLoopWhenATokenIsSaved()
+    public async Task StartListeningIfLoggedInStartsTheLoopWithTheSavedToken()
     {
         var store = new FakeTokenStore();
-        store.Save("token");
+        store.Save("saved-token");
         using var client = CreateClient(store);
+        var usedToken = new TaskCompletionSource<string>();
+        client.ListenLoopOverride = (token, _) =>
+        {
+            usedToken.TrySetResult(token);
+            return Task.CompletedTask;
+        };
 
         Assert.True(client.StartListeningIfLoggedIn());
-        client.StopListening();
+
+        Assert.Equal("saved-token", await usedToken.Task.WaitAsync(TestTimeout));
+        await client.CurrentLoopTask.WaitAsync(TestTimeout);
     }
 
     private static Exception CreateException(Type exceptionType) =>
