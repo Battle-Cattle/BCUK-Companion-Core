@@ -427,7 +427,7 @@ public sealed class TrayAppControllerTests : IDisposable
                 controller.OnListenLoopFaulted(null, new InvalidOperationException());
             }
 
-            Assert.StartsWith("Test Companion: Test Companion hit an error: ", Balloon(controller));
+            Assert.StartsWith("Test Companion hit an error: ", Balloon(controller));
         });
     }
 
