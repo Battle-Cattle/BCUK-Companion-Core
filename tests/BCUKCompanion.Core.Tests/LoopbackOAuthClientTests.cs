@@ -119,6 +119,24 @@ public class LoopbackOAuthClientTests
         Assert.Throws<CompanionAuthException>(() => LoopbackOAuthClient.ParseTokenResponse(body));
     }
 
+    [Theory]
+    [InlineData("""["error","not-an-object"]""")]
+    [InlineData("""{"error":{"code":"invalid_grant"}}""")]
+    [InlineData("""{"error":42}""")]
+    [InlineData("""{"error":true}""")]
+    [InlineData("""{"other":"x"}""")]
+    [InlineData("<html>Bad gateway</html>")]
+    public void TryExtractError_ReturnsNullForUnexpectedJsonShapes(string body)
+    {
+        Assert.Null(LoopbackOAuthClient.TryExtractError(body));
+    }
+
+    [Fact]
+    public void TryExtractError_ReturnsStringError()
+    {
+        Assert.Equal("invalid_grant", LoopbackOAuthClient.TryExtractError("""{"error":"invalid_grant"}"""));
+    }
+
     [Fact]
     public void ParseTokenResponse_ReturnsTheToken()
     {

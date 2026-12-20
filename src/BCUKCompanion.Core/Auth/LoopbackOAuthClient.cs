@@ -174,12 +174,18 @@ public sealed class LoopbackOAuthClient
     /// <summary>Reads the <c>error</c> field from an error response's JSON body, or null if the body isn't JSON or has none.</summary>
     /// <param name="body">The response body text.</param>
     /// <returns>The <c>error</c> string, or null when the body isn't JSON or has no <c>error</c> field.</returns>
-    private static string? TryExtractError(string body)
+    internal static string? TryExtractError(string body)
     {
         try
         {
             using JsonDocument document = JsonDocument.Parse(body);
-            if (document.RootElement.TryGetProperty("error", out JsonElement errorElement))
+            if (document.RootElement.ValueKind != JsonValueKind.Object)
+            {
+                return null;
+            }
+
+            if (document.RootElement.TryGetProperty("error", out JsonElement errorElement)
+                && errorElement.ValueKind == JsonValueKind.String)
             {
                 return errorElement.GetString();
             }
