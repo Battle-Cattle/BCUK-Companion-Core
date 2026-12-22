@@ -10,7 +10,7 @@ internal sealed class DeviceEventScheduler
 {
     private readonly DeviceQueues _queues = new();
 
-    // Completes when every event that has arrived has joined the queues.
+    // Completes when every event that has arrived has joined the queues or been skipped.
     private Task _lastJoined = Task.CompletedTask;
 
     /// <summary>
@@ -25,9 +25,14 @@ internal sealed class DeviceEventScheduler
     /// <returns>A task that completes with the result of <paramref name="run"/> or <paramref name="skip"/>.</returns>
     public async Task<T> RunAsync<T>(Func<Task<IReadOnlySet<string>>> findDevices, AckExpiry? expiry, Func<Task<T>> run, Func<Task<T>> skip)
     {
-        Task<DeviceQueues.Ticket> joining = JoinAsync(findDevices);
-        if (expiry is not null && await expiry.ExpiresBeforeAsync(TurnAsync(joining)).ConfigureAwait(true))
+        var givenUp = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task<DeviceQueues.Ticket> joining = JoinAsync(findDevices, givenUp.Task);
+
+        // Expired is read again because the event can expire before this continuation reaches the UI thread.
+        if (expiry is not null && (await expiry.ExpiresBeforeAsync(TurnAsync(joining)).ConfigureAwait(true) || expiry.Expired))
         {
+            // Later events stop waiting for this one to join: its devices may never be found.
+            givenUp.SetResult();
             // Not awaited: an event can expire before it has joined, while an earlier one's devices are still being found.
             _ = LeaveAsync(joining);
             return await skip().ConfigureAwait(true);
@@ -55,12 +60,13 @@ internal sealed class DeviceEventScheduler
 
     /// <summary>Starts finding the event's devices and joins the queues for them.</summary>
     /// <param name="findDevices">Works out the keys of the devices the event uses.</param>
+    /// <param name="givenUp">Completes if the event is skipped, after which later events don't wait for it to join.</param>
     /// <returns>A task that completes with the event's place in the queues.</returns>
-    private Task<DeviceQueues.Ticket> JoinAsync(Func<Task<IReadOnlySet<string>>> findDevices)
+    private Task<DeviceQueues.Ticket> JoinAsync(Func<Task<IReadOnlySet<string>>> findDevices, Task givenUp)
     {
         Task earlier = _lastJoined;
         Task<DeviceQueues.Ticket> joining = JoinAfterAsync(earlier, findDevices());
-        _lastJoined = Task.WhenAll(earlier, joining);
+        _lastJoined = Task.WhenAll(earlier, Task.WhenAny(joining, givenUp));
         return joining;
     }
 

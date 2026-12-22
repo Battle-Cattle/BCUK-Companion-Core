@@ -281,10 +281,15 @@ public sealed class EventActionMappingsWindowTests : IDisposable
 
             window.Click("Test");
             Assert.Equal(1, first.Runs);
-            Assert.False(WpfTest.All<Button>(window).Single(b => Equals(b.Content, "Test")).IsEnabled);
+            foreach (var label in new[] { "Test", "Save", "Add Mapping", "Remove Mapping", "Add Action", "Edit Action", "Remove Action" })
+            {
+                Assert.False(WpfTest.All<Button>(window).Single(b => Equals(b.Content, label)).IsEnabled, label);
+            }
+
 
             window.Close();
             await WpfTest.WaitUntil(() => window.Status == "Test cancelled.");
+            Assert.True(WpfTest.All<Button>(window).Single(b => Equals(b.Content, "Save")).IsEnabled);
             Assert.Empty(window.Results);
         });
     }

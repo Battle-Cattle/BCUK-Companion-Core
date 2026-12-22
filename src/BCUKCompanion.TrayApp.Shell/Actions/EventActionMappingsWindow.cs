@@ -40,6 +40,9 @@ public abstract class EventActionMappingsWindow<TConfig> : Window where TConfig 
 
     private readonly Button testButton = new() { Content = "Test", Width = 80 };
 
+    // Disabled during a test run, so what's being tested can't be changed or saved under it.
+    private readonly List<Button> buttonsLockedByTest = [];
+
     // Cancels the test run in progress; null when none is.
     private CancellationTokenSource? testRun;
 
@@ -231,6 +234,8 @@ public abstract class EventActionMappingsWindow<TConfig> : Window where TConfig 
 
         testButton.Click += async (_, _) => await OnTestAsync().ConfigureAwait(true);
 
+        buttonsLockedByTest.AddRange([SaveButton, addMappingButton, removeMappingButton, addActionButton, editActionButton, removeActionButton, testButton]);
+
         var actionButtonsPanel = new StackPanel
         {
             Orientation = Orientation.Horizontal,
@@ -403,7 +408,7 @@ public abstract class EventActionMappingsWindow<TConfig> : Window where TConfig 
 
     /// <summary>
     /// Runs the selected mapping's actions now, as if its event had arrived, and shows each
-    /// action's result. One run at a time; closing the window cancels it.
+    /// action's result. One run at a time, with editing and Save disabled; closing the window cancels it.
     /// </summary>
     /// <returns>A task that completes once the results are shown; failures are reported in <see cref="StatusText"/>, not thrown.</returns>
     private async Task OnTestAsync()
@@ -421,7 +426,7 @@ public abstract class EventActionMappingsWindow<TConfig> : Window where TConfig 
 
         using var run = new CancellationTokenSource();
         testRun = run;
-        testButton.IsEnabled = false;
+        buttonsLockedByTest.ForEach(button => button.IsEnabled = false);
         try
         {
             StatusText.Text = "Testing...";
@@ -438,7 +443,7 @@ public abstract class EventActionMappingsWindow<TConfig> : Window where TConfig 
         finally
         {
             testRun = null;
-            testButton.IsEnabled = true;
+            buttonsLockedByTest.ForEach(button => button.IsEnabled = true);
         }
     }
 

@@ -55,4 +55,18 @@ public class EventActionDispatcherRewardIdTests
         Assert.Equal(["second"], _ran);
         Assert.Equal("Hydrate", result.RewardTitle);
     }
+
+    [Fact]
+    public async Task DispatchingByName_IgnoresTheEventsRewardId()
+    {
+        var dispatcher = new EventActionDispatcher(
+            () => [Mapping("Hydrate", "a", "byId"), Mapping("Stretch", null, "byName")],
+            () => new NoServiceEventActionContext());
+        var botEvent = new BotEventArgs(
+            EventActionDispatcher.RedemptionEventName, new Dictionary<string, string?> { ["rewardId"] = "a" });
+
+        await dispatcher.DispatchAsync("Stretch", EventActionTriggerKind.Reward, botEvent);
+
+        Assert.Equal(["byName"], _ran);
+    }
 }

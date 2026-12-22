@@ -373,6 +373,25 @@ public sealed class BotEventHandlerTests : IDisposable
     }
 
     [Fact]
+    public async Task ASkippedEventWhoseDevicesAreNeverFound_DoesNotHoldUpLaterOnes()
+    {
+        using var discovery = new ManualResetEventSlim();
+        var later = new GatedAction("strip");
+        var stuck = new GatedAction("lamp") { Discovery = discovery };
+        BotEventHandler handler = HandlerFor(later, stuck);
+        handler.OnAdvancedCommand(client, Command());
+        handler.OnRedemption(client, Redemption(ackRequired: false));
+
+        clock.Advance(TimeSpan.FromMinutes(3));
+
+        Assert.True(await Starts(later));
+        later.FinishOldest();
+        discovery.Set();
+        await DrainAsync();
+        Assert.Empty(stuck.Runs);
+    }
+
+    [Fact]
     public async Task AnExpiredWaitingEvent_IsSkippedAtOnceAndLeavesTheQueues()
     {
         var lamp = new GatedAction("lamp");

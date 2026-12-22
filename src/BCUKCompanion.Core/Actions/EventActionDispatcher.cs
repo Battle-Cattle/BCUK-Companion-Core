@@ -56,7 +56,8 @@ public sealed class EventActionDispatcher(
             return null;
         }
 
-        return Bind(name, Match(name, kind, botEvent), botEvent);
+        string? rewardId = kind == EventActionTriggerKind.Reward ? botEvent.Metadata.GetValueOrDefault(RewardIdMetadataKey) : null;
+        return Bind(name, Match(name, kind, rewardId), botEvent);
     }
 
     /// <summary>Runs the actions mapped to a reward title (e.g. a settings window's Test button).</summary>
@@ -69,12 +70,12 @@ public sealed class EventActionDispatcher(
     /// <summary>Runs the actions mapped to a reward title or command name.</summary>
     /// <param name="name">The reward title or command name, matched case-insensitively.</param>
     /// <param name="kind">Which kind of mapping to match.</param>
-    /// <param name="botEvent">The event being dispatched, exposed to actions and matched by its <c>rewardId</c> first; null for a test run.</param>
+    /// <param name="botEvent">The event being dispatched, exposed to actions (it doesn't affect which mappings match); null for a test run.</param>
     /// <param name="cancellationToken">Passed to each action and checked before each one; cancelling stops the run and propagates.</param>
     /// <returns>A task whose result holds one result per action run, in order; empty when nothing matches.</returns>
     public Task<EventDispatchResult> DispatchAsync(
         string name, EventActionTriggerKind kind, BotEventArgs? botEvent = null, CancellationToken cancellationToken = default)
-        => Bind(name, Match(name, kind, botEvent), botEvent).RunAsync(cancellationToken);
+        => Bind(name, Match(name, kind, null), botEvent).RunAsync(cancellationToken);
 
     /// <summary>Runs one mapping's actions, whatever else is mapped to the same name (e.g. a Test button on that mapping).</summary>
     /// <param name="mapping">The mapping whose actions to run.</param>
@@ -83,15 +84,14 @@ public sealed class EventActionDispatcher(
     public Task<EventDispatchResult> DispatchAsync(EventActionMapping mapping, CancellationToken cancellationToken = default)
         => Bind(mapping.RewardTitle, mapping.Actions, null).RunAsync(cancellationToken);
 
-    /// <summary>The actions of the mappings that match: by the event's reward id when a mapping holds it, else by name.</summary>
+    /// <summary>The actions of the mappings that match: by reward id when a mapping holds it, else by name.</summary>
     /// <param name="name">The reward title or command name, matched case-insensitively.</param>
     /// <param name="kind">Which kind of mapping to match.</param>
-    /// <param name="botEvent">The event whose <c>rewardId</c> to match; null to match by name only.</param>
+    /// <param name="rewardId">The reward id to match first; null or empty to match by name only.</param>
     /// <returns>The matching mappings' actions, in order.</returns>
-    private List<IEventAction> Match(string name, EventActionTriggerKind kind, BotEventArgs? botEvent)
+    private List<IEventAction> Match(string name, EventActionTriggerKind kind, string? rewardId)
     {
         var candidates = mappingsProvider().Where(m => m.TriggerKind == kind).ToList();
-        string? rewardId = kind == EventActionTriggerKind.Reward ? botEvent?.Metadata.GetValueOrDefault(RewardIdMetadataKey) : null;
 
         var matches = string.IsNullOrEmpty(rewardId) ? [] : candidates.Where(m => m.RewardId == rewardId).ToList();
         if (matches.Count == 0)
