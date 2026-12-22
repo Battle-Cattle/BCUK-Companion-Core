@@ -284,6 +284,36 @@ public sealed class TrayAppControllerTests : IDisposable
     }
 
     [SkippableFact]
+    public void ATokenThatCantBeReadWhenRejected_OpensLoginEvenAtSignIn()
+    {
+        WindowsOnly.Skip();
+        SaveToken("token");
+        // Locked once the stream has sent the token, so the cleanup can't read it back.
+        FileStream? locked = null;
+        bot.Respond = _ =>
+        {
+            locked ??= new FileStream(AppPaths.TokenFile, FileMode.Open, FileAccess.Read, FileShare.None);
+            return RouteHttpHandler.Json("{}", HttpStatusCode.Unauthorized);
+        };
+
+        try
+        {
+            WpfTest.Run(async () =>
+            {
+                using var controller = Controller();
+                controller.Start(["--minimized"]);
+
+                await WpfTest.WaitUntil(() => controller.LoginWindow is not null);
+                Assert.StartsWith("Test Companion: Couldn't discard the rejected login:", Balloon(controller));
+            });
+        }
+        finally
+        {
+            locked?.Dispose();
+        }
+    }
+
+    [SkippableFact]
     public void Start_ChecksForUpdatesWhenAskedTo()
     {
         WindowsOnly.Skip();

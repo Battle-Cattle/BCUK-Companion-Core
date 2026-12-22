@@ -456,13 +456,20 @@ internal sealed class TrayAppController : IDisposable
     /// </summary>
     private void OnAuthenticationFailed()
     {
-        if (LoginCleanup.DiscardRejectedLogin(_companionClient, text => _trayIcon.ShowBalloon(_options.DisplayName, text)))
+        bool cleanupFailed = false;
+        void ReportFailure(string text)
+        {
+            cleanupFailed = true;
+            _trayIcon.ShowBalloon(_options.DisplayName, text);
+        }
+
+        if (LoginCleanup.DiscardRejectedLogin(_companionClient, ReportFailure))
         {
             _trayIcon.SetLoggedIn(_companionClient.IsLoggedIn);
 
-            // Still logged in if the token couldn't be deleted (it has its own balloon). The tray item
-            // then says Account, so opening the window is the only way to Login, even starting quietly.
-            if (_companionClient.IsLoggedIn)
+            // The failure has its own balloon, which another must not replace. The tray item may say
+            // Account (the token is still there), so open the window, even when starting quietly.
+            if (cleanupFailed)
             {
                 ShowLoginWindow();
                 return;
