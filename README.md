@@ -48,8 +48,8 @@ this repo.
 
    ```xml
    <ItemGroup>
-     <PackageReference Include="BCUKCompanion.Core" Version="0.24.0" />
-     <PackageReference Include="BCUKCompanion.TrayApp.Shell" Version="0.22.0" />
+     <PackageReference Include="BCUKCompanion.Core" Version="0.24.1" />
+     <PackageReference Include="BCUKCompanion.TrayApp.Shell" Version="0.22.1" />
    </ItemGroup>
    ```
 
@@ -186,8 +186,9 @@ it against the release's `.sha256` file when there is one, and swaps the
 files in place via a PowerShell script once the app exits, then relaunches it.
 The script records how it went, and the next launch shows a balloon saying
 which version is now running, or why the install failed and where its logs are.
-The launch check won't automatically retry a version whose install just failed;
-"Check for updates..." still offers it.
+A download that fails on a network or file error, or times out, is tried again at the next launch.
+Other failures, such as a bad checksum, a zip that can't be unpacked, a release file that isn't there or a permission error, aren't retried
+automatically; "Check for updates..." still offers that version.
 
 Releases must have the shape `.github/workflows/companion-release.yml`
 publishes, so call that reusable workflow from the app's own release

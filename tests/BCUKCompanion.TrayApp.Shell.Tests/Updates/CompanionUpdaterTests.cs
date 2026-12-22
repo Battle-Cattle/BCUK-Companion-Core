@@ -103,6 +103,38 @@ public sealed class CompanionUpdaterTests : IDisposable
         Assert.Empty(ui.Balloons); // Already reported when it failed.
     }
 
+    public static TheoryData<Exception> TransientFailures => new()
+    {
+        new HttpRequestException("No network."),
+        new IOException("The connection dropped."),
+        new TaskCanceledException("Timed out."),
+        new HttpRequestException("Unavailable.", null, HttpStatusCode.ServiceUnavailable),
+    };
+
+    [Theory]
+    [MemberData(nameof(TransientFailures))]
+    public async Task ATransientInstallFailure_IsTriedAgainByTheNextLaunchCheck(Exception failure)
+    {
+        await CreateUpdater(new GatedHandler(HttpStatusCode.OK, ReleaseJson("v1.1.0")), installError: failure).RunAsync(interactive: false);
+
+        await CreateUpdater(new GatedHandler(HttpStatusCode.OK, ReleaseJson("v1.1.0"))).RunAsync(interactive: false);
+
+        Assert.Equal(2, installs.Count);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.NotFound)]
+    [InlineData(HttpStatusCode.Gone)]
+    public async Task AReleaseFileThatIsNotThere_IsNotTriedAgainAtLaunch(HttpStatusCode status)
+    {
+        var missing = new HttpRequestException("Missing.", null, status);
+        await CreateUpdater(new GatedHandler(HttpStatusCode.OK, ReleaseJson("v1.1.0")), installError: missing).RunAsync(interactive: false);
+
+        await CreateUpdater(new GatedHandler(HttpStatusCode.OK, ReleaseJson("v1.1.0"))).RunAsync(interactive: false);
+
+        Assert.Single(installs);
+    }
+
     [Fact]
     public async Task CheckOnLaunch_StillInstallsANewerVersionThanTheOneThatFailed()
     {

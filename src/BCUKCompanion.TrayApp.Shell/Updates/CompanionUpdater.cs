@@ -1,3 +1,6 @@
+using System.IO;
+using System.Net;
+using System.Net.Http;
 using System.Reflection;
 using BCUKCompanion.Core.Updates;
 
@@ -26,8 +29,10 @@ internal sealed class CompanionUpdater
     /// <param name="displayName">The app's name, for messages.</param>
     /// <param name="dataFolderName">The app's data folder, where the update is staged.</param>
     /// <param name="showBalloon">Shows a tray balloon (title, text).</param>
-    public CompanionUpdater(CompanionUpdateOptions options, string displayName, string dataFolderName, Action<string, string> showBalloon)
-        : this(CreateChecker(options), displayName, dataFolderName, showBalloon)
+    /// <param name="relaunchMinimized">Asked at install time: true to relaunch as a quiet sign-in start.</param>
+    public CompanionUpdater(
+        CompanionUpdateOptions options, string displayName, string dataFolderName, Action<string, string> showBalloon, Func<bool> relaunchMinimized)
+        : this(CreateChecker(options), displayName, dataFolderName, new WpfUpdateUi($"{displayName} updates", showBalloon), relaunchMinimized)
     {
     }
 
@@ -35,13 +40,15 @@ internal sealed class CompanionUpdater
     /// <param name="checker">Finds and downloads releases.</param>
     /// <param name="displayName">The app's name, for messages.</param>
     /// <param name="dataFolderName">The app's data folder, where the update is staged.</param>
-    /// <param name="showBalloon">Shows a tray balloon (title, text).</param>
-    private CompanionUpdater(GitHubReleaseUpdateChecker checker, string displayName, string dataFolderName, Action<string, string> showBalloon)
+    /// <param name="ui">Shows messages and balloons, asks questions and shuts the app down.</param>
+    /// <param name="relaunchMinimized">Asked at install time: true to relaunch as a quiet sign-in start.</param>
+    private CompanionUpdater(
+        GitHubReleaseUpdateChecker checker, string displayName, string dataFolderName, IUpdateUi ui, Func<bool> relaunchMinimized)
         : this(
             checker,
-            new UpdateInstaller(checker, dataFolderName, AppPaths.UpdateResultFile).PrepareAndLaunchAsync,
+            new UpdateInstaller(checker, dataFolderName, AppPaths.UpdateResultFile, relaunchMinimized).PrepareAndLaunchAsync,
             displayName,
-            new WpfUpdateUi($"{displayName} updates", showBalloon),
+            ui,
             new UpdateAttemptLog(AppPaths.UpdateResultFile))
     {
     }
@@ -206,14 +213,32 @@ internal sealed class CompanionUpdater
         }
         catch (Exception ex)
         {
-            // Recorded so the launch check doesn't retry it on every start; already reported below.
-            attempts.Write(new UpdateAttempt(update.Version.ToString(3), UpdateAttempt.PrepareFailed, Reported: true));
+            if (!IsTransient(ex))
+            {
+                // Recorded so the launch check doesn't retry it on every start; already reported below.
+                attempts.Write(new UpdateAttempt(update.Version.ToString(3), UpdateAttempt.PrepareFailed, Reported: true));
+            }
+
             ReportInstallFailure(update, ex, interactive);
             return;
         }
 
         ui.Shutdown();
     }
+
+    /// <summary>
+    /// Whether an install failure may well not happen next time: a network or file error, or a
+    /// timeout. A release file the server says isn't there, a bad checksum, a broken zip or an
+    /// unwritable install folder won't fix itself.
+    /// </summary>
+    /// <param name="ex">Why the install failed.</param>
+    /// <returns>True when the next launch check should try the same version again.</returns>
+    private static bool IsTransient(Exception ex) => ex switch
+    {
+        HttpRequestException { StatusCode: HttpStatusCode.NotFound or HttpStatusCode.Gone } => false,
+        HttpRequestException or IOException or OperationCanceledException => true,
+        _ => false,
+    };
 
     /// <summary>Tells the user an install failed: a balloon for the launch check, or a message box offering the download page for a menu click.</summary>
     /// <param name="update">The release that failed to install.</param>

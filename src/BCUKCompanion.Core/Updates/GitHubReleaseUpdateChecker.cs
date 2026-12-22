@@ -154,12 +154,12 @@ public sealed class GitHubReleaseUpdateChecker
             }
         }
 
-        var checksumText = await http.GetStringAsync(update.ChecksumUrl, cancellationToken).ConfigureAwait(false);
         try
         {
+            var checksumText = await http.GetStringAsync(update.ChecksumUrl, cancellationToken).ConfigureAwait(false);
             await VerifySha256Async(destinationPath, checksumText, cancellationToken).ConfigureAwait(false);
         }
-        catch (InvalidDataException)
+        catch
         {
             TryDelete(destinationPath);
             throw;

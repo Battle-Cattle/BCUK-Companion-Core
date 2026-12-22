@@ -68,6 +68,10 @@ internal sealed class TrayAppController : IDisposable
     /// <summary>The current companion client; read it only after <see cref="Start"/> has returned true.</summary>
     internal CompanionClient Client => _companionClient;
 
+    /// <summary>Asked by the updater when it installs, so a sign-in start that hasn't connected yet relaunches quietly.</summary>
+    /// <returns>True while starting quietly: from a sign-in start until the stream first connects.</returns>
+    internal bool RelaunchesMinimized() => _isStartingQuietly;
+
     /// <summary>The open login window, if any.</summary>
     internal LoginWindow? LoginWindow => _loginWindow;
 
@@ -112,7 +116,7 @@ internal sealed class TrayAppController : IDisposable
         // The updater's balloons go through _trayIcon, which exists by the time it shows any.
         Action<string, string> showBalloon = (title, text) => _environment.Dispatcher.Invoke(() => _trayIcon.ShowBalloon(title, text));
         CompanionUpdater? updater = _options.Updates is { } updateOptions
-            ? new CompanionUpdater(updateOptions, _options.DisplayName, _options.DataFolderName, showBalloon)
+            ? new CompanionUpdater(updateOptions, _options.DisplayName, _options.DataFolderName, showBalloon, RelaunchesMinimized)
             : null;
 
         _trayIcon = CreateTrayIcon(updater);

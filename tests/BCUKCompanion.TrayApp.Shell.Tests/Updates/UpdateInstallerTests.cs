@@ -82,11 +82,11 @@ public sealed class UpdateInstallerTests : IDisposable
         try
         {
             var ex = await Assert.ThrowsAsync<InvalidDataException>(
-                () => new UpdateInstaller(checker, dataFolderName, "result.json").PrepareAndLaunchAsync(update));
+                () => new UpdateInstaller(checker, dataFolderName, "result.json", () => false).PrepareAndLaunchAsync(update));
 
             Assert.Equal($"The downloaded update doesn't contain {Path.GetFileName(Environment.ProcessPath)}.", ex.Message);
-            string staged = Assert.Single(Directory.GetFiles(workRoot, "OtherApp.exe", SearchOption.AllDirectories));
-            Assert.Equal("new", File.ReadAllText(staged));
+            // The script never started, so the download and the extracted files are gone.
+            Assert.Empty(Directory.GetFileSystemEntries(workRoot));
             Assert.Equal(["/update.zip", "/update.zip.sha256"], handler.Paths);
         }
         finally
@@ -120,10 +120,9 @@ public sealed class UpdateInstallerTests : IDisposable
 
         try
         {
-            await new UpdateInstaller(checker, dataFolderName, @"C:\data\update-result.json") 
+            await new UpdateInstaller(checker, dataFolderName, @"C:\data\update-result.json", () => minimized)
             {
                 StartProcess = info => started = info,
-                CommandLine = () => minimized ? ["MyApp.exe", "--minimized"] : ["MyApp.exe"],
             }.PrepareAndLaunchAsync(update);
 
             Assert.NotNull(started);
@@ -137,6 +136,8 @@ public sealed class UpdateInstallerTests : IDisposable
             Assert.Equal("1.1.0", args[args.IndexOf("-Version") + 1]);
             Assert.Equal(@"C:\data\update-result.json", args[args.IndexOf("-ResultFile") + 1]);
             Assert.Equal(minimized, args.Contains("-Minimized"));
+            // Unique per attempt, so cleaning one up can't delete an earlier attempt's backup.
+            Assert.Matches(@"^v1\.1\.0-\d{14}-[0-9a-f]{8}$", Path.GetFileName(args[args.IndexOf("-WorkDir") + 1]));
         }
         finally
         {
@@ -145,6 +146,128 @@ public sealed class UpdateInstallerTests : IDisposable
                 Directory.Delete(workRoot, recursive: true);
             }
         }
+    }
+
+    [Fact]
+    public async Task PrepareAndLaunchAsync_DeletesTheWorkFolderWhenTheScriptCannotStart()
+    {
+        string dataFolderName = $"bcuk-update-installer-{Guid.NewGuid():N}";
+        string workRoot = Path.Combine(Path.GetTempPath(), $"{dataFolderName}.Update");
+        string exeName = Path.GetFileName(Environment.ProcessPath) ?? throw new InvalidOperationException("The test host has no process path.");
+        byte[] archive = File.ReadAllBytes(CreateZip((exeName, "new")));
+        var checker = new GitHubReleaseUpdateChecker(
+            "Battle-Cattle", "App", new AppVersion(new Version(1, 0, 0), false),
+            new HttpClient(new DownloadHandler(archive, Convert.ToHexString(SHA256.HashData(archive)))));
+        var update = new AvailableUpdate(
+            new Version(1, 1, 0), "v1.1.0", new Uri("https://example.test/update.zip"),
+            new Uri("https://example.test/release"), new Uri("https://example.test/update.zip.sha256"));
+        var installer = new UpdateInstaller(checker, dataFolderName, "result.json", () => false)
+        {
+            StartProcess = _ => throw new InvalidOperationException("PowerShell is blocked."),
+        };
+
+        try
+        {
+            await Assert.ThrowsAsync<InvalidOperationException>(() => installer.PrepareAndLaunchAsync(update));
+
+            Assert.Empty(Directory.GetFileSystemEntries(workRoot));
+        }
+        finally
+        {
+            if (Directory.Exists(workRoot))
+            {
+                Directory.Delete(workRoot, recursive: true);
+            }
+        }
+    }
+
+    [SkippableFact]
+    public async Task PrepareAndLaunchAsync_ReportsTheFailureWhenTheWorkFolderCannotBeDeleted()
+    {
+        WindowsOnly.Skip(); // Only Windows refuses to delete a folder holding an open file.
+        FileStream? held = null;
+        string dataFolderName = $"bcuk-update-installer-{Guid.NewGuid():N}";
+        string workRoot = Path.Combine(Path.GetTempPath(), $"{dataFolderName}.Update");
+        string exeName = Path.GetFileName(Environment.ProcessPath) ?? throw new InvalidOperationException("The test host has no process path.");
+        byte[] archive = File.ReadAllBytes(CreateZip((exeName, "new")));
+        var checker = new GitHubReleaseUpdateChecker(
+            "Battle-Cattle", "App", new AppVersion(new Version(1, 0, 0), false),
+            new HttpClient(new DownloadHandler(archive, Convert.ToHexString(SHA256.HashData(archive)))));
+        var update = new AvailableUpdate(
+            new Version(1, 1, 0), "v1.1.0", new Uri("https://example.test/update.zip"),
+            new Uri("https://example.test/release"), new Uri("https://example.test/update.zip.sha256"));
+        var installer = new UpdateInstaller(checker, dataFolderName, "result.json", () => false)
+        {
+            StartProcess = info =>
+            {
+                string script = info.ArgumentList[info.ArgumentList.IndexOf("-File") + 1];
+                held = new FileStream(script, FileMode.Open, FileAccess.Read, FileShare.None);
+                throw new InvalidOperationException("PowerShell is blocked.");
+            },
+        };
+
+        try
+        {
+            await Assert.ThrowsAsync<InvalidOperationException>(() => installer.PrepareAndLaunchAsync(update));
+
+            Assert.Single(Directory.GetFileSystemEntries(workRoot));
+        }
+        finally
+        {
+            held?.Dispose();
+            if (Directory.Exists(workRoot))
+            {
+                Directory.Delete(workRoot, recursive: true);
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("App.exe", "./App.exe")]
+    [InlineData("App.exe", "../outside.txt")]
+    [InlineData("lib", "lib/a.dll")]
+    [InlineData("lib/a.dll", "lib")]
+    [InlineData("lib/", "lib")]
+    [InlineData("data/", "App.exe")] // A folder entry that carries content.
+    public void ExtractAndVerify_AZipThatCantBeUnpacked_IsABrokenZipNotAFileError(string first, string second) =>
+        AssertCantBeUnpacked(first, second);
+
+    // These names only collide on Windows: it ignores case and replaces characters it can't use.
+    [SkippableTheory]
+    [InlineData("App.exe", "app.exe")]
+    [InlineData("lib?.dll", "lib*.dll")]
+    public void ExtractAndVerify_NamesWindowsTreatsAsOne_IsABrokenZipNotAFileError(string first, string second)
+    {
+        WindowsOnly.Skip();
+
+        AssertCantBeUnpacked(first, second);
+    }
+
+    private void AssertCantBeUnpacked(string first, string second)
+    {
+        // With the executable in place, only the unpacking itself can fail.
+        (string, string)[] entries = [(first, "new"), (second, "newer")];
+        if (first != "App.exe" && second != "App.exe")
+        {
+            entries = [("App.exe", "new"), .. entries];
+        }
+
+        string zip = CreateZip(entries);
+
+        var ex = Assert.Throws<InvalidDataException>(() => UpdateInstaller.ExtractAndVerify(zip, Path.Combine(root, "dup"), "App.exe"));
+
+        Assert.NotNull(ex.InnerException);
+    }
+
+    [Fact]
+    public void ExtractAndVerify_AFolderListedTwice_IsStillExtracted()
+    {
+        string zip = CreateZip(("lib/", ""), ("lib/", ""), ("lib/a.dll", "lib"), ("App.exe", "new"));
+        string staging = Path.Combine(root, "folders");
+
+        UpdateInstaller.ExtractAndVerify(zip, staging, "App.exe");
+
+        Assert.Equal("lib", File.ReadAllText(Path.Combine(staging, "lib", "a.dll")));
     }
 
     [Fact]
