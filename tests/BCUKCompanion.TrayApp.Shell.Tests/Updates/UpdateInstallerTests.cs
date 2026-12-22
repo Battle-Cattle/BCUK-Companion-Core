@@ -223,17 +223,40 @@ public sealed class UpdateInstallerTests : IDisposable
     }
 
     [Theory]
-    [InlineData("App.exe", "app.exe")]
     [InlineData("App.exe", "./App.exe")]
     [InlineData("App.exe", "../outside.txt")]
     [InlineData("lib", "lib/a.dll")]
-    [InlineData("lib/a.dll", "LIB")]
+    [InlineData("lib/a.dll", "lib")]
     [InlineData("lib/", "lib")]
-    public void ExtractAndVerify_AZipThatCanNeverBeExtracted_IsABrokenZipNotAFileError(string first, string second)
-    {
-        string zip = CreateZip((first, "new"), (second, "newer"));
+    [InlineData("data/", "App.exe")] // A folder entry that carries content.
+    public void ExtractAndVerify_AZipThatCantBeUnpacked_IsABrokenZipNotAFileError(string first, string second) =>
+        AssertCantBeUnpacked(first, second);
 
-        Assert.Throws<InvalidDataException>(() => UpdateInstaller.ExtractAndVerify(zip, Path.Combine(root, "dup"), "App.exe"));
+    // These names only collide on Windows: it ignores case and replaces characters it can't use.
+    [SkippableTheory]
+    [InlineData("App.exe", "app.exe")]
+    [InlineData("lib?.dll", "lib*.dll")]
+    public void ExtractAndVerify_NamesWindowsTreatsAsOne_IsABrokenZipNotAFileError(string first, string second)
+    {
+        WindowsOnly.Skip();
+
+        AssertCantBeUnpacked(first, second);
+    }
+
+    private void AssertCantBeUnpacked(string first, string second)
+    {
+        // With the executable in place, only the unpacking itself can fail.
+        (string, string)[] entries = [(first, "new"), (second, "newer")];
+        if (first != "App.exe" && second != "App.exe")
+        {
+            entries = [("App.exe", "new"), .. entries];
+        }
+
+        string zip = CreateZip(entries);
+
+        var ex = Assert.Throws<InvalidDataException>(() => UpdateInstaller.ExtractAndVerify(zip, Path.Combine(root, "dup"), "App.exe"));
+
+        Assert.NotNull(ex.InnerException);
     }
 
     [Fact]
