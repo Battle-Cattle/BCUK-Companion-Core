@@ -28,8 +28,9 @@ internal sealed class MappingTestRunner
 
     /// <summary>Runs <paramref name="mapping"/>'s actions now and reports each one's result.</summary>
     /// <param name="mapping">The mapping to test.</param>
-    /// <returns>A task whose result is the status and report to show; a failure is reported in its status, never thrown.</returns>
-    public async Task<MappingTestOutcome> RunAsync(EventActionMapping mapping)
+    /// <param name="cancellationToken">Stops the run: the action running is cancelled if it can be, and no more are started.</param>
+    /// <returns>A task whose result is the status and report to show; a failure or cancellation is reported in its status, never thrown.</returns>
+    public async Task<MappingTestOutcome> RunAsync(EventActionMapping mapping, CancellationToken cancellationToken = default)
     {
         EventDispatchResult result;
         string report;
@@ -40,7 +41,7 @@ internal sealed class MappingTestRunner
             // mappings and context builders run outside EventActionDispatcher's own per-action
             // try/catch, and a subclass's Describe() override is equally unguarded) would
             // otherwise crash the process instead of just failing this one test run.
-            result = await _dispatcher.DispatchAsync(mapping.RewardTitle, mapping.TriggerKind).ConfigureAwait(true);
+            result = await _dispatcher.DispatchAsync(mapping, cancellationToken).ConfigureAwait(true);
 
             if (result.ActionResults.Count == 0)
             {
@@ -50,6 +51,10 @@ internal sealed class MappingTestRunner
             var context = _buildContext();
             report = string.Join("\n", result.ActionResults.Select(r =>
                 $"{r.Action.Describe(context)}: {(r.Success ? "OK" : r.ErrorMessage ?? "Failed")}"));
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return new MappingTestOutcome("Test cancelled.");
         }
         catch (Exception ex)
         {

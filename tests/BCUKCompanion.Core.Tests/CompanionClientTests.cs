@@ -420,6 +420,24 @@ public class CompanionClientTests
     }
 
     [Fact]
+    public async Task AThrowingListenLoopFaultedSubscriberDoesNotFaultTheLoop()
+    {
+        var tokenStore = new FakeTokenStore();
+        using CompanionClient client = CreateClient(tokenStore);
+        client.SetManualToken("abc123");
+
+        var secondTold = new TaskCompletionSource();
+        client.ListenLoopFaulted += (_, _) => throw new InvalidOperationException("subscriber");
+        client.ListenLoopFaulted += (_, _) => secondTold.TrySetResult();
+        client.ListenLoopOverride = (_, _) => Task.FromException(new InvalidOperationException("boom"));
+
+        client.StartListening();
+
+        await secondTold.Task.WaitAsync(TestTimeout);
+        await client.CurrentLoopTask.WaitAsync(TestTimeout);
+    }
+
+    [Fact]
     public async Task ListenLoopFaultedIsNotRaisedForExpectedCancellation()
     {
         var tokenStore = new FakeTokenStore();

@@ -38,6 +38,14 @@ public abstract class EventActionMappingsWindow<TConfig> : Window where TConfig 
     private readonly EventActionConfigSaver<TConfig> saver;
     private readonly MappingTestRunner testRunner;
 
+    private readonly Button testButton = new() { Content = "Test", Width = 80 };
+
+    // Disabled during a test run, so what's being tested can't be changed or saved under it.
+    private readonly List<Button> buttonsLockedByTest = [];
+
+    // Cancels the test run in progress; null when none is.
+    private CancellationTokenSource? testRun;
+
     // The reward title suggestions: names already mapped, then (when the window was given a
     // client accessor) the live rewards or commands from the bot.
     private readonly MappingNameSuggestions suggestions;
@@ -122,6 +130,7 @@ public abstract class EventActionMappingsWindow<TConfig> : Window where TConfig 
 
         SaveButton.Click += async (_, _) => await OnSaveAsync().ConfigureAwait(true);
         ShowTestResults = (report, caption) => MessageBox.Show(this, report, caption);
+        Closed += (_, _) => testRun?.Cancel();
     }
 
     /// <summary>Builds the config to save from the window's current state: <see cref="Mappings"/> plus the subclass's own state.</summary>
@@ -223,8 +232,9 @@ public abstract class EventActionMappingsWindow<TConfig> : Window where TConfig 
         var removeActionButton = new Button { Content = "Remove Action", Width = 110, Margin = new Thickness(0, 0, 8, 0) };
         removeActionButton.Click += (_, _) => OnRemoveAction();
 
-        var testButton = new Button { Content = "Test", Width = 80 };
         testButton.Click += async (_, _) => await OnTestAsync().ConfigureAwait(true);
+
+        buttonsLockedByTest.AddRange([SaveButton, addMappingButton, removeMappingButton, addActionButton, editActionButton, removeActionButton, testButton]);
 
         var actionButtonsPanel = new StackPanel
         {
@@ -309,15 +319,16 @@ public abstract class EventActionMappingsWindow<TConfig> : Window where TConfig 
     /// <summary>Adds a mapping for the typed name and trigger kind, or selects the existing one for it.</summary>
     private void OnAddMapping()
     {
-        var countBefore = Mappings.Count;
-        if (editor.FindOrAdd(RewardTitleCombo.Text, SelectedKind) is not { } mapping)
+        var before = Mappings.ToList();
+        if (editor.FindOrAdd(RewardTitleCombo.Text, SelectedKind, suggestions.LiveRewardIds) is not { } mapping)
         {
             StatusText.Text = "Enter a reward title or command name first.";
             return;
         }
 
         MappingsList.SelectedItem = mapping;
-        if (Mappings.Count > countBefore)
+        // True for a new mapping and for one renamed to the reward's current title.
+        if (!before.Contains(mapping))
         {
             RefreshRewardTitleSuggestions();
         }
@@ -395,24 +406,45 @@ public abstract class EventActionMappingsWindow<TConfig> : Window where TConfig 
         RefreshActionsList();
     }
 
-    /// <summary>Runs the selected mapping's actions now, as if its event had arrived, and shows each action's result.</summary>
+    /// <summary>
+    /// Runs the selected mapping's actions now, as if its event had arrived, and shows each
+    /// action's result. One run at a time, with editing and Save disabled; closing the window cancels it.
+    /// </summary>
     /// <returns>A task that completes once the results are shown; failures are reported in <see cref="StatusText"/>, not thrown.</returns>
     private async Task OnTestAsync()
     {
+        if (testRun is not null)
+        {
+            return;
+        }
+
         if (MappingsList.SelectedItem is not EventActionMapping mapping)
         {
             StatusText.Text = "Select a mapping to test.";
             return;
         }
 
-        StatusText.Text = "Testing...";
-        MappingTestOutcome outcome = await testRunner.RunAsync(mapping).ConfigureAwait(true);
-        if (outcome.Report is not null)
+        using var run = new CancellationTokenSource();
+        testRun = run;
+        buttonsLockedByTest.ForEach(button => button.IsEnabled = false);
+        try
         {
-            ShowTestResults(outcome.Report, outcome.Caption ?? string.Empty);
-        }
+            StatusText.Text = "Testing...";
+            MappingTestOutcome outcome = await testRunner.RunAsync(mapping, run.Token).ConfigureAwait(true);
 
-        StatusText.Text = outcome.Status;
+            // Not shown once the window has closed, which owns the results box.
+            if (outcome.Report is not null && !run.IsCancellationRequested)
+            {
+                ShowTestResults(outcome.Report, outcome.Caption ?? string.Empty);
+            }
+
+            StatusText.Text = outcome.Status;
+        }
+        finally
+        {
+            testRun = null;
+            buttonsLockedByTest.ForEach(button => button.IsEnabled = true);
+        }
     }
 
     /// <summary>Replaces a mapping's actions (mappings are immutable records), keeping it selected if it was.</summary>

@@ -185,4 +185,98 @@ public sealed class MappingNameSuggestionsTests : IDisposable
         Assert.Empty(live);
         Assert.DoesNotContain(notices, n => n.StartsWith("Paused"));
     }
+
+    [Fact]
+    public async Task Rewards_RememberEveryRewardsIdByTitle()
+    {
+        var client = Client(Answering());
+        var suggestions = new MappingNameSuggestions(editor, () => client);
+        Assert.Null(suggestions.LiveRewardIds);
+
+        await Refresh(suggestions)!;
+
+        Assert.Equal("3", suggestions.LiveRewardIds!["LIGHTS"]);
+        Assert.Equal("2", suggestions.LiveRewardIds["Paused"]);
+    }
+
+    [Fact]
+    public async Task Rewards_NameTheMappingsNoLiveRewardMatches()
+    {
+        editor.Mappings.Add(new EventActionMapping("Old name", []) { RewardId = "1" });
+        editor.Mappings.Add(new EventActionMapping("Paused", []));
+        var suggestions = new MappingNameSuggestions(editor, () => Client(Answering()));
+
+        await Refresh(suggestions)!;
+
+        // "Lights" matches by title, "Old name" by id and "Paused" is only switched off.
+        Assert.StartsWith("No live reward runs these mappings (renamed or deleted?): Alpha\n", notices[^1]);
+    }
+
+    [Fact]
+    public async Task Rewards_NameAMappingWhoseTitleIsTakenByAnotherMappingsReward()
+    {
+        editor.Mappings.Add(new EventActionMapping("Old name", []) { RewardId = "1" });
+        editor.Mappings.Add(new EventActionMapping("zebra", []) { RewardId = "deleted" });
+        var suggestions = new MappingNameSuggestions(editor, () => Client(Answering()));
+
+        await Refresh(suggestions)!;
+
+        // Redeeming "zebra" (id 1) runs the mapping holding its id, never the one with its title.
+        Assert.StartsWith("No live reward runs these mappings (renamed or deleted?): Alpha, zebra\n", notices[^1]);
+    }
+
+    [Fact]
+    public async Task RewardIds_AreDroppedOnceTheClientIsReplaced()
+    {
+        CompanionClient current = Client(Answering());
+        var suggestions = new MappingNameSuggestions(editor, () => current);
+        await Refresh(suggestions)!;
+
+        current = Client(Answering());
+
+        Assert.Null(suggestions.LiveRewardIds);
+    }
+
+    [Fact]
+    public async Task RewardIds_AreUnavailableWhileALaterFetchIsInFlight()
+    {
+        var release = new TaskCompletionSource();
+        var hold = false;
+        var client = Client(new RouteHttpHandler(_ =>
+        {
+            if (hold)
+            {
+                release.Task.Wait();
+            }
+
+            return RouteHttpHandler.Json(Rewards);
+        }));
+        var suggestions = new MappingNameSuggestions(editor, () => client);
+        await Refresh(suggestions)!;
+
+        hold = true;
+        Task pending = Refresh(suggestions)!;
+
+        Assert.Null(suggestions.LiveRewardIds);
+        release.SetResult();
+        await pending;
+        Assert.NotNull(suggestions.LiveRewardIds);
+    }
+
+    [Fact]
+    public async Task RewardIds_AreDroppedWhenALaterFetchFails()
+    {
+        var fail = false;
+        var client = Client(new RouteHttpHandler(_ => fail
+            ? RouteHttpHandler.Json("{}", HttpStatusCode.InternalServerError)
+            : RouteHttpHandler.Json(Rewards)));
+        var suggestions = new MappingNameSuggestions(editor, () => client);
+        await Refresh(suggestions)!;
+        Assert.NotNull(suggestions.LiveRewardIds);
+
+        fail = true;
+        await Refresh(suggestions)!;
+
+        Assert.Null(suggestions.LiveRewardIds);
+    }
 }

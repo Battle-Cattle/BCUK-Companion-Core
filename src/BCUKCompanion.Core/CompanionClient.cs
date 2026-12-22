@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using BCUKCompanion.Core.Api;
 using BCUKCompanion.Core.Auth;
 using BCUKCompanion.Core.Events;
@@ -427,7 +428,9 @@ public sealed class CompanionClient : IDisposable
         }
         catch (Exception ex)
         {
-            ListenLoopFaulted?.Invoke(this, ex);
+            SubscriberInvoker.Raise(
+                ListenLoopFaulted, this, ex,
+                failure => Trace.TraceError("A ListenLoopFaulted subscriber threw: {0}", failure));
         }
         finally
         {

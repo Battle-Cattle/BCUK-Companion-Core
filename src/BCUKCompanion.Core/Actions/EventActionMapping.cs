@@ -27,6 +27,12 @@ public sealed record EventActionMapping(
     IReadOnlyList<IEventAction> Actions,
     EventActionTriggerKind TriggerKind = EventActionTriggerKind.Reward)
 {
+    /// <summary>
+    /// Twitch's stable id of the mapped reward, which survives a rename; null for a command mapping,
+    /// and for a reward mapping not created from a live reward. See <see cref="EventActionDispatcher.Prepare"/>.
+    /// </summary>
+    public string? RewardId { get; init; }
+
     /// <summary>The mapping's label in the mappings list, prefixed with "Command:" for a command mapping.</summary>
     /// <returns>The name and action count, e.g. "Command: hug (2 action(s))".</returns>
     public override string ToString() => TriggerKind == EventActionTriggerKind.Command

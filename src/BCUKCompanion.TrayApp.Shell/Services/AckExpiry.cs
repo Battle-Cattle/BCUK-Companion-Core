@@ -20,6 +20,7 @@ internal sealed class AckExpiry
     internal static readonly TimeSpan UnconfirmedLimit = TimeSpan.FromSeconds(150);
 
     private readonly TimeProvider _timeProvider;
+    private readonly TaskCompletionSource _rejection = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private long _confirmedAt;
     private volatile bool _rejected;
 
@@ -34,6 +35,25 @@ internal sealed class AckExpiry
     /// <summary>Whether the bot may no longer be waiting for this event.</summary>
     public bool Expired =>
         _rejected || _timeProvider.GetElapsedTime(Interlocked.Read(ref _confirmedAt)) >= UnconfirmedLimit;
+
+    /// <summary>Waits until the event expires or <paramref name="turn"/> completes, whichever is first.</summary>
+    /// <param name="turn">Completes when the event may run.</param>
+    /// <returns>A task that completes with whether the event had expired by then.</returns>
+    public async Task<bool> ExpiresBeforeAsync(Task turn)
+    {
+        using var stopTimers = new CancellationTokenSource();
+        while (!turn.IsCompleted && !Expired)
+        {
+            // A confirmed ping moves the limit on, so this only wakes to look again. The extra
+            // millisecond covers a timer that fires marginally early.
+            TimeSpan left = UnconfirmedLimit - _timeProvider.GetElapsedTime(Interlocked.Read(ref _confirmedAt));
+            TimeSpan wait = TimeSpan.FromMilliseconds(Math.Max(0, left.TotalMilliseconds) + 1);
+            await Task.WhenAny(turn, _rejection.Task, Task.Delay(wait, _timeProvider, stopTimers.Token)).ConfigureAwait(false);
+        }
+
+        stopTimers.Cancel();
+        return Expired;
+    }
 
     /// <summary>Wraps a progress ping so that its answer also feeds <see cref="Expired"/>.</summary>
     /// <param name="ping">Sends one progress ping; true while the bot is still waiting for the event.</param>
@@ -53,6 +73,7 @@ internal sealed class AckExpiry
         else
         {
             _rejected = true;
+            _rejection.TrySetResult();
         }
 
         return extended;

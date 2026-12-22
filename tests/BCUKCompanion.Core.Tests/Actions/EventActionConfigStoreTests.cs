@@ -68,6 +68,20 @@ public sealed class EventActionConfigStoreTests : IDisposable
     }
 
     [Fact]
+    public void Save_ThenLoad_RoundTripsTheRewardId()
+    {
+        var config = new TestConfig
+        {
+            Mappings = [new EventActionMapping("Hydrate!", []) { RewardId = "reward-1" }, new EventActionMapping("Stretch", [])],
+        };
+
+        store.Save(config);
+        var loaded = store.Load();
+
+        Assert.Equal(["reward-1", null], loaded.Mappings.Select(m => m.RewardId));
+    }
+
+    [Fact]
     public void Save_ThenLoad_RoundTripsMappings()
     {
         var config = new TestConfig { Mappings = [new EventActionMapping("Hydrate!", [new DelayAction { DelaySeconds = 5 }])] };

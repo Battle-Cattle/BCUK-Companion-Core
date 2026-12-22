@@ -12,6 +12,12 @@ namespace BCUKCompanion.TrayApp.Actions;
 /// </summary>
 internal sealed class MappingNameSuggestions
 {
+    /// <summary>What the bot currently offers for one trigger kind.</summary>
+    /// <param name="Usable">The names that can trigger events: enabled rewards, or companion-enabled commands.</param>
+    /// <param name="Unavailable">The names that can't: paused rewards, or commands that aren't companion-enabled.</param>
+    /// <param name="Rewards">Every reward, paused ones included; empty for commands.</param>
+    internal sealed record LiveNames(IReadOnlyList<string> Usable, IReadOnlyList<string> Unavailable, IReadOnlyList<Reward> Rewards);
+
     private readonly EventActionMappingsEditor _editor;
     private readonly Func<CompanionClient?>? _getCompanionClient;
 
@@ -27,6 +33,17 @@ internal sealed class MappingNameSuggestions
         _editor = editor;
         _getCompanionClient = getCompanionClient;
     }
+
+    // The ids from the last rewards fetch, with the client that made it.
+    private (CompanionClient Client, IReadOnlyDictionary<string, string> Ids)? _rewardIds;
+
+    /// <summary>
+    /// The bot's reward ids by title, ignoring case, as of the last rewards fetch; null before one
+    /// succeeds, while another is in flight, after one fails, and once the client that fetched them
+    /// has been replaced.
+    /// </summary>
+    public IReadOnlyDictionary<string, string>? LiveRewardIds =>
+        _rewardIds is { } fetched && ReferenceEquals(fetched.Client, _getCompanionClient?.Invoke()) ? fetched.Ids : null;
 
     /// <summary>
     /// Hands <paramref name="showMappedNames"/> the names already mapped for <paramref name="kind"/>
@@ -59,8 +76,15 @@ internal sealed class MappingNameSuggestions
         // local-only suggestion list above with the live reward (or command) catalog once it arrives.
         if (_getCompanionClient() is not { IsLoggedIn: true } client)
         {
+            _rewardIds = null;
             showNotice($"Log in to load {NounFor(kind)}.");
             return null;
+        }
+
+        if (kind == EventActionTriggerKind.Reward)
+        {
+            // A reward may have been renamed since the last fetch: don't bind to its old ids meanwhile.
+            _rewardIds = null;
         }
 
         showNotice(string.Empty);
@@ -73,28 +97,50 @@ internal sealed class MappingNameSuggestions
     private static string NounFor(EventActionTriggerKind kind) =>
         kind == EventActionTriggerKind.Command ? "commands" : "rewards";
 
-    /// <summary>
-    /// Fetches the live names for <paramref name="kind"/>: enabled reward titles, or the
-    /// advanced commands that send events to this app, plus the ones the bot is holding back.
-    /// </summary>
+    /// <summary>Fetches the live rewards or advanced commands for <paramref name="kind"/>.</summary>
     /// <param name="client">The logged-in client to query the bot with.</param>
     /// <param name="kind">Whether to fetch reward titles or command names.</param>
-    /// <returns>A task that completes with the usable names and the unusable ones (paused rewards, commands that aren't companion-enabled); it faults if the bot can't be reached.</returns>
-    internal static async Task<(IReadOnlyList<string> Usable, IReadOnlyList<string> Unavailable)> FetchNamesAsync(CompanionClient client, EventActionTriggerKind kind)
+    /// <returns>A task that completes with what the bot offers; it faults if the bot can't be reached.</returns>
+    internal static async Task<LiveNames> FetchNamesAsync(CompanionClient client, EventActionTriggerKind kind)
     {
         if (kind == EventActionTriggerKind.Command)
         {
             IReadOnlyList<AdvancedCommand> commands = await client.GetAdvancedCommandsAsync().ConfigureAwait(true);
-            return (
+            return new LiveNames(
                 commands.Where(c => c.CompanionEnabled).Select(c => c.Name).ToList(),
-                commands.Where(c => !c.CompanionEnabled).Select(c => c.Name).ToList());
+                commands.Where(c => !c.CompanionEnabled).Select(c => c.Name).ToList(),
+                []);
         }
 
         IReadOnlyList<Reward> rewards = await client.GetRewardsAsync().ConfigureAwait(true);
-        return (
+        return new LiveNames(
             rewards.Where(r => r.IsEnabled).Select(r => r.Title).ToList(),
-            rewards.Where(r => !r.IsEnabled).Select(r => r.Title).ToList());
+            rewards.Where(r => !r.IsEnabled).Select(r => r.Title).ToList(),
+            rewards);
     }
+
+    /// <summary>The titles of reward mappings that redeeming none of <paramref name="rewards"/> would run.</summary>
+    /// <param name="rewards">Every reward the bot has.</param>
+    /// <returns>The unmatched mappings' titles, in mapping order.</returns>
+    private List<string> UnmatchedRewardTitles(IReadOnlyList<Reward> rewards)
+    {
+        var selected = rewards
+            .SelectMany(r => EventActionDispatcher.SelectMappings(_editor.Mappings, r.Title, EventActionTriggerKind.Reward, r.Id))
+            .ToHashSet<EventActionMapping>(ReferenceEqualityComparer.Instance);
+        return _editor.Mappings
+            .Where(m => m.TriggerKind == EventActionTriggerKind.Reward && !selected.Contains(m))
+            .Select(m => m.RewardTitle)
+            .ToList();
+    }
+
+    /// <summary>Keeps the ids of <paramref name="rewards"/> for <see cref="LiveRewardIds"/>.</summary>
+    /// <param name="client">The client that fetched them.</param>
+    /// <param name="rewards">Every reward the bot has.</param>
+    private void RememberRewardIds(CompanionClient client, IReadOnlyList<Reward> rewards) =>
+        _rewardIds = (client, rewards
+            .Where(r => r.Id.Length > 0 && r.Title.Length > 0)
+            .DistinctBy(r => r.Title, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(r => r.Title, r => r.Id, StringComparer.OrdinalIgnoreCase));
 
     /// <summary>
     /// Builds the note shown once names have loaded: how to get missing entries to appear, and
@@ -131,7 +177,7 @@ internal sealed class MappingNameSuggestions
     /// <returns>A task that completes once the suggestions are shown or skipped; it never faults.</returns>
     private async Task ShowLiveNamesAsync(CompanionClient client, EventActionTriggerKind kind, int sequence, Action<List<string>> showLiveNames, Action<string> showNotice)
     {
-        (IReadOnlyList<string> usable, IReadOnlyList<string> unavailable) names;
+        LiveNames names;
         string? failure = null;
         try
         {
@@ -141,7 +187,7 @@ internal sealed class MappingNameSuggestions
         {
             // Server unreachable, token expired, etc. — the local-only suggestions shown by
             // Refresh() stand, and the user can always type a title that isn't in the list.
-            names = ([], []);
+            names = new LiveNames([], [], []);
             failure = ex.Message;
         }
 
@@ -159,7 +205,17 @@ internal sealed class MappingNameSuggestions
         }
 
         // Names already mapped stay selectable even when the bot now holds them back.
-        showLiveNames(_editor.MergeSuggestions(names.usable, kind));
-        showNotice(BuildNotice(kind, names.unavailable));
+        showLiveNames(_editor.MergeSuggestions(names.Usable, kind));
+        string notice = BuildNotice(kind, names.Unavailable);
+        if (kind == EventActionTriggerKind.Reward)
+        {
+            RememberRewardIds(client, names.Rewards);
+            if (UnmatchedRewardTitles(names.Rewards) is { Count: > 0 } unmatched)
+            {
+                notice = $"No live reward runs these mappings (renamed or deleted?): {string.Join(", ", unmatched)}\n{notice}";
+            }
+        }
+
+        showNotice(notice);
     }
 }

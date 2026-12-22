@@ -166,4 +166,57 @@ public class EventActionMappingsEditorTests
         Assert.Equal(0, editor.RemoveActions(_ => false));
         Assert.Same(mapping, editor.Mappings[0]);
     }
+
+    private static readonly Dictionary<string, string> LiveRewards = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["Drink"] = "a",
+        ["Stretch"] = "b",
+    };
+
+    [Fact]
+    public void FindOrAdd_StoresTheIdOfALiveReward()
+    {
+        var editor = new EventActionMappingsEditor([new EventActionMapping("stretch", [])]);
+
+        var added = editor.FindOrAdd("Drink", EventActionTriggerKind.Reward, LiveRewards)!;
+        var backfilled = editor.FindOrAdd("Stretch", EventActionTriggerKind.Reward, LiveRewards)!;
+
+        Assert.Equal("a", added.RewardId);
+        Assert.Equal(("stretch", "b"), (backfilled.RewardTitle, backfilled.RewardId));
+        Assert.Equal([backfilled, added], editor.Mappings);
+    }
+
+    [Fact]
+    public void FindOrAdd_RenamesTheMappingHoldingTheRewardsId()
+    {
+        var action = new StubAction();
+        var editor = new EventActionMappingsEditor([new EventActionMapping("Hydrate", [action]) { RewardId = "a" }]);
+
+        var renamed = editor.FindOrAdd("Drink", EventActionTriggerKind.Reward, LiveRewards)!;
+
+        Assert.Same(renamed, Assert.Single(editor.Mappings));
+        Assert.Equal(("Drink", "a"), (renamed.RewardTitle, renamed.RewardId));
+        Assert.Equal([action], renamed.Actions);
+    }
+
+    [Theory]
+    [InlineData("deleted", 1)] // a recreated reward takes over its old mapping
+    [InlineData("b", 2)] // that reward is still live (renamed), so it keeps its mapping
+    public void FindOrAdd_OnlyTakesAMappingFromARewardThatIsGone(string heldId, int mappings)
+    {
+        var editor = new EventActionMappingsEditor([new EventActionMapping("Drink", []) { RewardId = heldId }]);
+
+        var found = editor.FindOrAdd("Drink", EventActionTriggerKind.Reward, LiveRewards)!;
+
+        Assert.Equal("a", found.RewardId);
+        Assert.Equal(mappings, editor.Mappings.Count);
+    }
+
+    [Fact]
+    public void FindOrAdd_IgnoresRewardIdsForACommand()
+    {
+        var editor = new EventActionMappingsEditor([]);
+
+        Assert.Null(editor.FindOrAdd("Drink", EventActionTriggerKind.Command, LiveRewards)!.RewardId);
+    }
 }

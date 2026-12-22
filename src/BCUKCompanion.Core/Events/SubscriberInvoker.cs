@@ -45,7 +45,22 @@ internal static class SubscriberInvoker
         }
         catch (Exception ex)
         {
-            Trace.TraceError("An event subscriber threw ({0}), and so did reporting it: {1}", failure, ex);
+            TraceUnreported(failure, ex);
+        }
+    }
+
+    /// <summary>Traces a failure that couldn't be reported, dropping it if the trace listener fails too.</summary>
+    /// <param name="failure">The exception a subscriber threw.</param>
+    /// <param name="reporting">The exception reporting it threw.</param>
+    private static void TraceUnreported(Exception failure, Exception reporting)
+    {
+        try
+        {
+            Trace.TraceError("An event subscriber threw ({0}), and so did reporting it: {1}", failure, reporting);
+        }
+        catch (Exception)
+        {
+            // Nowhere left to report it, and throwing would skip the remaining subscribers.
         }
     }
 }

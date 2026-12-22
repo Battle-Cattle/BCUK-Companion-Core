@@ -48,8 +48,8 @@ this repo.
 
    ```xml
    <ItemGroup>
-     <PackageReference Include="BCUKCompanion.Core" Version="0.21.0" />
-     <PackageReference Include="BCUKCompanion.TrayApp.Shell" Version="0.20.0" />
+     <PackageReference Include="BCUKCompanion.Core" Version="0.24.0" />
+     <PackageReference Include="BCUKCompanion.TrayApp.Shell" Version="0.21.0" />
    </ItemGroup>
    ```
 
@@ -115,15 +115,32 @@ CompanionTrayApplication.Run(new CompanionTrayAppOptions
   the event's actions, and the shell acknowledges advanced commands from it:
   anything but every mapped action succeeding (including no mapping, or
   leaving both unset) refunds the viewer.
-- Redemptions and advanced commands are handled one at a time, in the order
-  they arrive: an event's `OnBotEventAsync` and mapped actions wait until the
-  previous one's have finished, so two mappings can't interleave (balloons and
-  `OnBotEvent` still fire as each event arrives). A Delay action holds up the
-  events queued behind it, and a queued event the bot stops waiting for is
-  skipped. Activity events (follows, subs, raids...) aren't queued: their
-  `OnBotEventAsync` runs at once and can overlap a redemption's. Set
-  `RunEventActionsConcurrently = true` to run each redemption's and command's
-  actions as soon as it arrives instead.
+- Redemptions' and advanced commands' actions run as soon as they arrive,
+  except that events using the same device run one at a time, in arrival
+  order, so two mappings can't interleave on it (balloons and `OnBotEvent`
+  still fire as each event arrives). An action declares the devices it uses by
+  implementing `IDeviceEventAction`; an event whose actions declare none never
+  waits for another event's devices. An event holds its devices until all its
+  actions, Delay actions included, have finished, and one waiting for a device
+  is skipped if the bot stops waiting for it. **Upgrading from Shell 0.20:**
+  `RunEventActionsConcurrently` is gone, and nothing is serialized until your
+  actions declare their devices. Devices are only read from the actions of a
+  `CreateEventActionDispatcher` mapping: an app that runs its own dispatch in
+  `OnBotEventAsync` must switch to a dispatcher or serialize device use itself.
+  Devices that callback uses itself are never reserved. For redemptions and
+  commands, the dispatcher factory and mappings are read when the event arrives,
+  before `OnBotEventAsync` is called, so don't use that callback to set them up.
+  Don't change its event's actions or their devices from it either: the event
+  runs the same action objects, not copies.
+- A reward mapping made by picking a live reward stores its Twitch reward id
+  (`EventActionMapping.RewardId`), so it keeps working when the reward is
+  renamed. A redemption runs the mappings holding its reward id, plus any
+  same-title mappings with no id. If no mapping holds the id, every mapping with
+  the title runs, including one bound to another id (a deleted and recreated
+  reward). The mappings window names any mapping that no live reward would run.
+  A mapping added while the reward list is still loading is stored by title only.
+  **Before going back to Shell 0.20 or Core 0.23**, back up the mappings file:
+  saving it with an older version removes every stored reward id.
 - `EventActionMapping.TriggerKind` decides whether a mapping matches a
   reward title (`Reward`, the default — configs saved before this field
   existed load as rewards) or an advanced command name (`Command`); the
