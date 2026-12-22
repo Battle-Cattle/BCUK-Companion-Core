@@ -36,7 +36,8 @@ public sealed class CompanionTrayAppOptions
     /// shows a balloon for any that fail, and acknowledges advanced commands from the result. The
     /// companion app only contributes its own action kinds (see <see cref="EventActionTypeRegistry"/>)
     /// and whatever context they need. Called once per event, on a background thread, so it can
-    /// load the latest saved mappings and devices each time.
+    /// load the latest saved mappings and devices each time; events arriving close together call it
+    /// concurrently.
     /// <para>
     /// Redemptions' and advanced commands' actions run as soon as they arrive, except that events
     /// whose actions use the same device run one at a time, in arrival order, so two mappings can't

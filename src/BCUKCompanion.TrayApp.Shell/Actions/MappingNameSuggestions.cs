@@ -34,11 +34,15 @@ internal sealed class MappingNameSuggestions
         _getCompanionClient = getCompanionClient;
     }
 
+    // The ids from the last rewards fetch, with the client that made it.
+    private (CompanionClient Client, IReadOnlyDictionary<string, string> Ids)? _rewardIds;
+
     /// <summary>
-    /// The bot's reward ids by title, ignoring case, as of the last rewards fetch; null before
-    /// one succeeds and after a refresh that finds no logged-in client.
+    /// The bot's reward ids by title, ignoring case, as of the last rewards fetch; null before one
+    /// succeeds, after one fails, and once the client that fetched them has been replaced.
     /// </summary>
-    public IReadOnlyDictionary<string, string>? LiveRewardIds { get; private set; }
+    public IReadOnlyDictionary<string, string>? LiveRewardIds =>
+        _rewardIds is { } fetched && ReferenceEquals(fetched.Client, _getCompanionClient?.Invoke()) ? fetched.Ids : null;
 
     /// <summary>
     /// Hands <paramref name="showMappedNames"/> the names already mapped for <paramref name="kind"/>
@@ -71,7 +75,7 @@ internal sealed class MappingNameSuggestions
         // local-only suggestion list above with the live reward (or command) catalog once it arrives.
         if (_getCompanionClient() is not { IsLoggedIn: true } client)
         {
-            LiveRewardIds = null;
+            _rewardIds = null;
             showNotice($"Log in to load {NounFor(kind)}.");
             return null;
         }
@@ -119,12 +123,13 @@ internal sealed class MappingNameSuggestions
             .ToList();
 
     /// <summary>Keeps the ids of <paramref name="rewards"/> for <see cref="LiveRewardIds"/>.</summary>
+    /// <param name="client">The client that fetched them.</param>
     /// <param name="rewards">Every reward the bot has.</param>
-    private void RememberRewardIds(IReadOnlyList<Reward> rewards) =>
-        LiveRewardIds = rewards
+    private void RememberRewardIds(CompanionClient client, IReadOnlyList<Reward> rewards) =>
+        _rewardIds = (client, rewards
             .Where(r => r.Id.Length > 0 && r.Title.Length > 0)
             .DistinctBy(r => r.Title, StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(r => r.Title, r => r.Id, StringComparer.OrdinalIgnoreCase);
+            .ToDictionary(r => r.Title, r => r.Id, StringComparer.OrdinalIgnoreCase));
 
     /// <summary>
     /// Builds the note shown once names have loaded: how to get missing entries to appear, and
@@ -184,6 +189,12 @@ internal sealed class MappingNameSuggestions
 
         if (failure is not null)
         {
+            if (kind == EventActionTriggerKind.Reward)
+            {
+                // The older list may name a reward that has since been renamed.
+                _rewardIds = null;
+            }
+
             showNotice($"Couldn't load {NounFor(kind)}: {failure}");
             return;
         }
@@ -193,7 +204,7 @@ internal sealed class MappingNameSuggestions
         string notice = BuildNotice(kind, names.Unavailable);
         if (kind == EventActionTriggerKind.Reward)
         {
-            RememberRewardIds(names.Rewards);
+            RememberRewardIds(client, names.Rewards);
             if (UnmatchedRewardTitles(names.Rewards) is { Count: > 0 } unmatched)
             {
                 notice = $"No live reward matches these mappings (renamed or deleted?): {string.Join(", ", unmatched)}\n{notice}";

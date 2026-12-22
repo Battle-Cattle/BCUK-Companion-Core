@@ -1,5 +1,3 @@
-using System.Diagnostics;
-
 namespace BCUKCompanion.Core.Actions;
 
 /// <summary>
@@ -13,6 +11,9 @@ public sealed class PreparedEventDispatch
     private readonly IReadOnlyList<IEventAction> _actions;
     private readonly IEventActionContext? _context;
 
+    // By action position: why its devices couldn't be read.
+    private readonly Dictionary<int, string> _deviceErrors = [];
+
     /// <summary>Creates a dispatch of <paramref name="actions"/>.</summary>
     /// <param name="name">The reward title or command name the results are reported under.</param>
     /// <param name="actions">The actions to run, in order.</param>
@@ -22,48 +23,56 @@ public sealed class PreparedEventDispatch
         _name = name;
         _actions = actions;
         _context = context;
-        Devices = CollectDevices(actions, context);
+        Devices = CollectDevices();
     }
 
     /// <summary>The keys of every device the actions declare (see <see cref="IDeviceEventAction"/>); empty when none does.</summary>
     public IReadOnlySet<string> Devices { get; }
 
-    /// <summary>Runs the actions in order.</summary>
+    /// <summary>
+    /// Runs the actions in order. One whose devices couldn't be read isn't run, since no device was
+    /// reserved for it, and gets a failed result instead.
+    /// </summary>
     /// <param name="cancellationToken">Passed to each action and checked before each one; cancelling stops the run and propagates.</param>
     /// <returns>A task whose result holds one result per action run, in order; empty when there are none.</returns>
     public async Task<EventDispatchResult> RunAsync(CancellationToken cancellationToken = default)
     {
         // Sequential, not parallel: a Delay action only delays the actions queued after it.
         var results = new List<EventActionResult>(_actions.Count);
-        foreach (var action in _actions)
+        for (var i = 0; i < _actions.Count; i++)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            var action = _actions[i];
 
             // Not null here: only a dispatch with no actions is created without a context.
-            results.Add(await ExecuteActionAsync(action, _context!, cancellationToken).ConfigureAwait(false));
+            results.Add(_deviceErrors.TryGetValue(i, out var error)
+                ? new EventActionResult(action, false, error)
+                : await ExecuteActionAsync(action, _context!, cancellationToken).ConfigureAwait(false));
         }
 
         return new EventDispatchResult(_name, results);
     }
 
-    /// <summary>The union of the devices <paramref name="actions"/> declare.</summary>
-    /// <param name="actions">The actions about to run.</param>
-    /// <param name="context">The context they run with; null only when there are no actions.</param>
+    /// <summary>The union of the devices the actions declare, noting in <see cref="_deviceErrors"/> those that couldn't say.</summary>
     /// <returns>The device keys.</returns>
-    private static HashSet<string> CollectDevices(IReadOnlyList<IEventAction> actions, IEventActionContext? context)
+    private HashSet<string> CollectDevices()
     {
         var devices = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var action in actions.OfType<IDeviceEventAction>())
+        for (var i = 0; i < _actions.Count; i++)
         {
+            if (_actions[i] is not IDeviceEventAction action)
+            {
+                continue;
+            }
+
             try
             {
                 // Not null here: an action exists, so a context was built.
-                devices.UnionWith(action.GetDeviceKeys(context!));
+                devices.UnionWith(action.GetDeviceKeys(_context!));
             }
             catch (Exception ex)
             {
-                // The action stays in the run, where the same problem is reported as its result.
-                Trace.TraceError("Couldn't read the devices of a \"{0}\" action: {1}", action.Kind, ex);
+                _deviceErrors[i] = $"Couldn't tell which devices it uses: {ex.Message}";
             }
         }
 

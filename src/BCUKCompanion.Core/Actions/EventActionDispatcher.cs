@@ -20,6 +20,7 @@ public sealed class EventActionDispatcher(
     /// <summary>The event name of an advanced command; its mappings match on the <c>commandName</c> metadata.</summary>
     public const string CommandEventName = "command.triggered";
     private const string RewardTitleMetadataKey = "rewardTitle";
+    /// <summary>The metadata key of a redemption's reward id.</summary>
     private const string RewardIdMetadataKey = "rewardId";
     private const string CommandNameMetadataKey = "commandName";
 

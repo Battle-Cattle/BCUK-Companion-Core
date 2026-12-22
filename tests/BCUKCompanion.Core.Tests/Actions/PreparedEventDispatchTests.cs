@@ -52,15 +52,22 @@ public class PreparedEventDispatchTests
     }
 
     [Fact]
-    public async Task AnActionThatCannotNameItsDevices_DeclaresNoneAndStillRuns()
+    public async Task AnActionThatCannotNameItsDevices_IsNotRunAndTheOthersAre()
     {
-        var ran = false;
+        var ran = new List<string>();
         var prepared = Prepare("Party", new EventActionMapping(
-            "Party", [new DeviceAction(() => throw new InvalidOperationException("no device"), () => ran = true)]));
+            "Party",
+            [
+                new DeviceAction(() => throw new InvalidOperationException("no device"), () => ran.Add("unknown")),
+                new DeviceAction(() => ["lamp"], () => ran.Add("lamp")),
+            ]));
 
-        Assert.Empty(prepared!.Devices);
-        Assert.True((await prepared.RunAsync()).AllSucceeded);
-        Assert.True(ran);
+        var result = await prepared!.RunAsync();
+
+        Assert.Equal(["lamp"], prepared.Devices);
+        Assert.Equal(["lamp"], ran);
+        Assert.Equal([false, true], result.ActionResults.Select(r => r.Success));
+        Assert.Equal("Couldn't tell which devices it uses: no device", result.ActionResults[0].ErrorMessage);
     }
 
     [Fact]

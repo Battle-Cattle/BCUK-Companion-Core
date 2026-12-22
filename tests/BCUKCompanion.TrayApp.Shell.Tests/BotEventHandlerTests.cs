@@ -88,7 +88,14 @@ public sealed class BotEventHandlerTests : IDisposable
     /// <summary>An action whose every run waits until the test releases it, signalling when each run starts.</summary>
     private sealed class GatedAction(params string[] devices) : IDeviceEventAction
     {
-        public IReadOnlyCollection<string> GetDeviceKeys(IEventActionContext context) => devices;
+        /// <summary>When set, holds up finding the devices until it's set.</summary>
+        public ManualResetEventSlim? Discovery { get; init; }
+
+        public IReadOnlyCollection<string> GetDeviceKeys(IEventActionContext context)
+        {
+            Discovery?.Wait(TimeSpan.FromSeconds(10));
+            return devices;
+        }
 
         public SemaphoreSlim Started { get; } = new(0);
 
@@ -302,6 +309,45 @@ public sealed class BotEventHandlerTests : IDisposable
         redemption.FinishOldest();
         Assert.True(await Starts(redemption));
         redemption.FinishOldest();
+        await DrainAsync();
+    }
+
+    [Fact]
+    public async Task ADeviceFreeEvent_DoesNotWaitForAnEarlierEventsDevicesToBeFound()
+    {
+        using var discovery = new ManualResetEventSlim();
+        var slow = new GatedAction("lamp") { Discovery = discovery };
+        var free = new GatedAction();
+        BotEventHandler handler = HandlerFor(slow, free);
+
+        handler.OnRedemption(client, Redemption(ackRequired: false));
+        handler.OnAdvancedCommand(client, Command(ackRequired: false));
+
+        Assert.True(await Starts(free));
+        discovery.Set();
+        Assert.True(await Starts(slow));
+        free.FinishOldest();
+        slow.FinishOldest();
+        await DrainAsync();
+    }
+
+    [Fact]
+    public async Task ADeviceEvent_KeepsItsPlaceWhileAnEarlierEventsDevicesAreFound()
+    {
+        using var discovery = new ManualResetEventSlim();
+        var slow = new GatedAction("lamp") { Discovery = discovery };
+        var later = new GatedAction("lamp");
+        BotEventHandler handler = HandlerFor(slow, later);
+
+        handler.OnRedemption(client, Redemption(ackRequired: false));
+        handler.OnAdvancedCommand(client, Command(ackRequired: false));
+
+        Assert.False(await later.Started.WaitAsync(TimeSpan.FromMilliseconds(200)));
+        discovery.Set();
+        Assert.True(await Starts(slow));
+        slow.FinishOldest();
+        Assert.True(await Starts(later));
+        later.FinishOldest();
         await DrainAsync();
     }
 

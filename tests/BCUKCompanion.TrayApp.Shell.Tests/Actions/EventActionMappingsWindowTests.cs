@@ -274,11 +274,13 @@ public sealed class EventActionMappingsWindowTests : IDisposable
         WindowsOnly.Skip();
         WpfTest.Run(async () =>
         {
-            var window = new TestWindow(store, Config(Mapping("Hydrate", new DelayAction { DelaySeconds = 3600 })));
+            var first = new StubAction();
+            var window = new TestWindow(store, Config(Mapping("Hydrate", first, new DelayAction { DelaySeconds = 3600 })));
             window.Select(0);
             window.Click("Test");
 
             window.Click("Test");
+            Assert.Equal(1, first.Runs);
             Assert.False(WpfTest.All<Button>(window).Single(b => Equals(b.Content, "Test")).IsEnabled);
 
             window.Close();

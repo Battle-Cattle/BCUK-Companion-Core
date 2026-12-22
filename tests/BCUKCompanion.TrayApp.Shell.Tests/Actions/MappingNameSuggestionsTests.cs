@@ -189,7 +189,8 @@ public sealed class MappingNameSuggestionsTests : IDisposable
     [Fact]
     public async Task Rewards_RememberEveryRewardsIdByTitle()
     {
-        var suggestions = new MappingNameSuggestions(editor, () => Client(Answering()));
+        var client = Client(Answering());
+        var suggestions = new MappingNameSuggestions(editor, () => client);
         Assert.Null(suggestions.LiveRewardIds);
 
         await Refresh(suggestions)!;
@@ -209,5 +210,34 @@ public sealed class MappingNameSuggestionsTests : IDisposable
 
         // "Lights" matches by title, "Old name" by id and "Paused" is only switched off.
         Assert.StartsWith("No live reward matches these mappings (renamed or deleted?): Alpha\n", notices[^1]);
+    }
+
+    [Fact]
+    public async Task RewardIds_AreDroppedOnceTheClientIsReplaced()
+    {
+        CompanionClient current = Client(Answering());
+        var suggestions = new MappingNameSuggestions(editor, () => current);
+        await Refresh(suggestions)!;
+
+        current = Client(Answering());
+
+        Assert.Null(suggestions.LiveRewardIds);
+    }
+
+    [Fact]
+    public async Task RewardIds_AreDroppedWhenALaterFetchFails()
+    {
+        var fail = false;
+        var client = Client(new RouteHttpHandler(_ => fail
+            ? RouteHttpHandler.Json("{}", HttpStatusCode.InternalServerError)
+            : RouteHttpHandler.Json(Rewards)));
+        var suggestions = new MappingNameSuggestions(editor, () => client);
+        await Refresh(suggestions)!;
+        Assert.NotNull(suggestions.LiveRewardIds);
+
+        fail = true;
+        await Refresh(suggestions)!;
+
+        Assert.Null(suggestions.LiveRewardIds);
     }
 }
