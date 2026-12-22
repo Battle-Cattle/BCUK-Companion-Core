@@ -128,6 +128,104 @@ public sealed class TrayIconControllerTests
     }
 
     [SkippableFact]
+    public void Icon_IsTheHostsOwnWithADotUntilConnected()
+    {
+        WindowsOnly.Skip();
+        WpfTest.Run(() =>
+        {
+            using var source = new System.Drawing.Bitmap(32, 32);
+            using (var graphics = System.Drawing.Graphics.FromImage(source))
+            {
+                graphics.Clear(System.Drawing.Color.Blue);
+            }
+
+            // FromHandle doesn't own the handle, so it's destroyed separately.
+            var handle = source.GetHicon();
+            try
+            {
+                using var hostIcon = System.Drawing.Icon.FromHandle(handle);
+                using var tray = new TrayIconController("Companion", icon: hostIcon);
+
+                // The centre of the lower right quarter, where the dot goes.
+                System.Drawing.Color Corner()
+                {
+                    using var shown = tray.NotifyIcon.Icon!.ToBitmap();
+                    return shown.GetPixel(shown.Width * 3 / 4, shown.Height * 3 / 4);
+                }
+
+                Assert.Equal(System.Drawing.Color.Red.ToArgb(), Corner().ToArgb());
+                tray.SetConnected(true);
+                Assert.Equal(System.Drawing.Color.Blue.ToArgb(), Corner().ToArgb());
+                tray.SetConnected(false);
+                Assert.Equal(System.Drawing.Color.Red.ToArgb(), Corner().ToArgb());
+            }
+            finally
+            {
+                DestroyIcon(handle);
+            }
+        });
+    }
+
+    [SkippableFact]
+    public void Icon_WithNoneFromTheHost_IsTheDefaultWithADotUntilConnected()
+    {
+        WindowsOnly.Skip();
+        WpfTest.Run(() =>
+        {
+            using var tray = new TrayIconController("Companion");
+            using var sized = new System.Drawing.Icon(
+                System.Drawing.SystemIcons.Application, System.Windows.Forms.SystemInformation.SmallIconSize);
+            using var expected = sized.ToBitmap();
+
+            int[] Pixels(System.Drawing.Bitmap bitmap) =>
+                [.. from y in Enumerable.Range(0, bitmap.Height)
+                    from x in Enumerable.Range(0, bitmap.Width)
+                    select bitmap.GetPixel(x, y).ToArgb()];
+
+            using (var shown = tray.NotifyIcon.Icon!.ToBitmap())
+            {
+                Assert.Equal(System.Drawing.Color.Red.ToArgb(), shown.GetPixel(shown.Width * 3 / 4, shown.Height * 3 / 4).ToArgb());
+            }
+
+            tray.SetConnected(true);
+
+            using var connected = tray.NotifyIcon.Icon!.ToBitmap();
+            Assert.Equal(Pixels(expected), Pixels(connected));
+        });
+    }
+
+    [SkippableFact]
+    public void Icon_FromAPaletteImage_StillGetsItsDot()
+    {
+        WindowsOnly.Skip();
+        WpfTest.Run(() =>
+        {
+            // A one-image .ico whose image is a palette PNG.
+            using var png = new MemoryStream();
+            using (var indexed = new System.Drawing.Bitmap(16, 16, System.Drawing.Imaging.PixelFormat.Format8bppIndexed))
+            {
+                indexed.Save(png, System.Drawing.Imaging.ImageFormat.Png);
+            }
+
+            using var ico = new MemoryStream();
+            using (var writer = new BinaryWriter(ico, System.Text.Encoding.UTF8, leaveOpen: true))
+            {
+                writer.Write([0, 0, 1, 0, 1, 0, 16, 16, 0, 0, 1, 0, 8, 0]);
+                writer.Write((int)png.Length);
+                writer.Write(22);
+                writer.Write(png.ToArray());
+            }
+
+            ico.Position = 0;
+            using var hostIcon = new System.Drawing.Icon(ico);
+
+            using var tray = new TrayIconController("Companion", icon: hostIcon);
+
+            Assert.NotNull(tray.NotifyIcon.Icon);
+        });
+    }
+
+    [SkippableFact]
     public void ShowBalloon_UsesTheTitleWhenThereIsNoText()
     {
         WindowsOnly.Skip();
@@ -155,4 +253,7 @@ public sealed class TrayIconControllerTests
             tray.ShowBalloon("Title", "Body");
         });
     }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool DestroyIcon(nint handle);
 }

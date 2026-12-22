@@ -24,6 +24,12 @@ public sealed class CompanionTrayAppOptions
     public string DisplayName { get; init; } = "BCUK Companion";
 
     /// <summary>
+    /// The app's tray icon, shown with a red dot while it isn't connected to the bot. The shell
+    /// takes its own copy. Null (the default) uses the generic Windows application icon.
+    /// </summary>
+    public System.Drawing.Icon? TrayIcon { get; init; }
+
+    /// <summary>
     /// Turns on self-updating from the app's GitHub Releases: a silent check-and-install at launch
     /// (for release builds only) and a "Check for updates..." tray menu item. Null (the default)
     /// leaves updating off.

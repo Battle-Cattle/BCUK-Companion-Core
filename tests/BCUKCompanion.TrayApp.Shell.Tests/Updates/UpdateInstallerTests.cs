@@ -98,8 +98,10 @@ public sealed class UpdateInstallerTests : IDisposable
         }
     }
 
-    [Fact]
-    public async Task PrepareAndLaunchAsync_StartsTheSwapScriptWithEachPathAsItsOwnArgument()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PrepareAndLaunchAsync_StartsTheSwapScriptWithEachPathAsItsOwnArgument(bool minimized)
     {
         string dataFolderName = $"bcuk-update-installer-{Guid.NewGuid():N}";
         string workRoot = Path.Combine(Path.GetTempPath(), $"{dataFolderName}.Update");
@@ -118,7 +120,11 @@ public sealed class UpdateInstallerTests : IDisposable
 
         try
         {
-            await new UpdateInstaller(checker, dataFolderName, @"C:\data\update-result.json") { StartProcess = info => started = info }.PrepareAndLaunchAsync(update);
+            await new UpdateInstaller(checker, dataFolderName, @"C:\data\update-result.json") 
+            {
+                StartProcess = info => started = info,
+                CommandLine = () => minimized ? ["MyApp.exe", "--minimized"] : ["MyApp.exe"],
+            }.PrepareAndLaunchAsync(update);
 
             Assert.NotNull(started);
             Assert.Equal("powershell.exe", started.FileName);
@@ -130,6 +136,7 @@ public sealed class UpdateInstallerTests : IDisposable
             Assert.Equal("new", File.ReadAllText(Path.Combine(args[args.IndexOf("-Source") + 1], exeName)));
             Assert.Equal("1.1.0", args[args.IndexOf("-Version") + 1]);
             Assert.Equal(@"C:\data\update-result.json", args[args.IndexOf("-ResultFile") + 1]);
+            Assert.Equal(minimized, args.Contains("-Minimized"));
         }
         finally
         {
@@ -159,9 +166,9 @@ public sealed class UpdateInstallerTests : IDisposable
     {
         string paramBlock = UpdateInstaller.ApplyUpdateScript[..UpdateInstaller.ApplyUpdateScript.IndexOf(')')];
         var declared = Regex.Matches(paramBlock, @"\$(\w+)").Select(m => "-" + m.Groups[1].Value).ToHashSet();
-        var request = new ApplyUpdateRequest(1, "s", "t", "e", "w", "1.2.0", "r.json");
+        var request = new ApplyUpdateRequest(1, "s", "t", "e", "w", "1.2.0", "r.json", Minimized: true);
 
-        var passed = request.ToScriptArguments().Where((_, i) => i % 2 == 0).ToList();
+        var passed = request.ToScriptArguments().Where(argument => argument.StartsWith('-')).ToList();
 
         Assert.All(passed, name => Assert.Contains(name, declared));
     }

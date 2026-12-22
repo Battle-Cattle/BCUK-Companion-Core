@@ -55,11 +55,14 @@ public partial class SettingsWindow : Window
     /// <param name="e">Click event data (unused).</param>
     private void SaveButton_Click(object sender, RoutedEventArgs e)
     {
-        _settings.StartWithWindows = StartWithWindowsCheckBox.IsChecked == true;
         try
         {
-            _settings.Save();
-            AutoStartService.SetEnabled(_settings.StartWithWindows);
+            StartupSetting.Apply(
+                _settings,
+                StartWithWindowsCheckBox.IsChecked == true,
+                AutoStartService.Capture,
+                AutoStartService.SetEnabled,
+                _settings.Save);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException or InvalidOperationException)
         {

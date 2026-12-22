@@ -49,7 +49,7 @@ this repo.
    ```xml
    <ItemGroup>
      <PackageReference Include="BCUKCompanion.Core" Version="0.24.0" />
-     <PackageReference Include="BCUKCompanion.TrayApp.Shell" Version="0.21.0" />
+     <PackageReference Include="BCUKCompanion.TrayApp.Shell" Version="0.22.0" />
    </ItemGroup>
    ```
 
@@ -149,6 +149,12 @@ CompanionTrayApplication.Run(new CompanionTrayAppOptions
 - `AdditionalMenuItems` are appended to the shared tray icon's context
   menu (above "Exit"), so a companion app can surface its own settings
   window from the existing tray icon instead of a command-line flag.
+- `TrayIcon` is the app's own tray icon (a `System.Drawing.Icon`); without
+  it the generic Windows application icon is used. Either way it carries a red
+  dot while the app isn't connected to the bot.
+- "Start automatically when Windows starts" starts the app with
+  `--minimized`: if it has no usable login then, it says so in a balloon
+  instead of opening the Login window.
 - `DisplayName` is the app's name in the tray tooltip, window titles and
   the shell's own balloons and messages (default `"BCUK Companion"`).
 

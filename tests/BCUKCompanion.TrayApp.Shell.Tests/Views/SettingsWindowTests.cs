@@ -81,14 +81,19 @@ public sealed class SettingsWindowTests : IDisposable
         WindowsOnly.Skip();
         using var client = Client(new MemoryTokenStore());
         Directory.CreateDirectory(AppPaths.SettingsFile); // a folder where the file should go
+        var settings = new AppSettings();
         WpfTest.Run(() =>
         {
-            var window = new SettingsWindow(client, new AppSettings(), isConnected: false);
+            var window = new SettingsWindow(client, settings, isConnected: false);
+            window.StartWithWindowsCheckBox.IsChecked = true;
 
             WpfTest.Click(window.SaveButton);
 
             Assert.StartsWith("Couldn't save:", window.StatusText.Text);
         });
+
+        Assert.False(settings.StartWithWindows);
+        Assert.False(AutoStartService.IsEnabled());
     }
 
     [SkippableFact]

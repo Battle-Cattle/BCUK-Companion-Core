@@ -199,6 +199,41 @@ public sealed class TrayAppControllerTests : IDisposable
     }
 
     [SkippableFact]
+    public void Start_AtSignInWhenLoggedOut_SaysSoInsteadOfOpeningTheLoginWindow()
+    {
+        WindowsOnly.Skip();
+        WpfTest.Run(() =>
+        {
+            using var controller = Controller();
+
+            Assert.True(controller.Start(["--minimized"]));
+
+            Assert.Null(controller.LoginWindow);
+            Assert.Equal("Test Companion: You're not logged in. Right-click the Test Companion tray icon to log in.", Balloon(controller));
+
+            Click(controller, "Login…");
+            Assert.NotNull(controller.LoginWindow);
+        });
+    }
+
+    [SkippableFact]
+    public void Start_AtSignInWithARejectedToken_DoesNotOpenTheLoginWindow()
+    {
+        WindowsOnly.Skip();
+        bot.Respond = _ => RouteHttpHandler.Json("{}", HttpStatusCode.Unauthorized);
+        SaveToken("token");
+        WpfTest.Run(async () =>
+        {
+            using var controller = Controller();
+            controller.Start(["--minimized"]);
+
+            await WpfTest.WaitUntil(() => Balloon(controller).Contains("no longer valid"));
+            Assert.Null(controller.LoginWindow);
+            Assert.False(controller.Client.IsLoggedIn);
+        });
+    }
+
+    [SkippableFact]
     public void ARejectedToken_IsDiscardedAndTheLoginWindowOpened()
     {
         WindowsOnly.Skip();
@@ -215,8 +250,10 @@ public sealed class TrayAppControllerTests : IDisposable
         });
     }
 
-    [SkippableFact]
-    public void ATokenThatCantBeDeleted_IsReportedAndListeningStops()
+    [SkippableTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ATokenThatCantBeDeleted_IsReportedAndListeningStops(bool atSignIn)
     {
         WindowsOnly.Skip();
         bot.Respond = _ => RouteHttpHandler.Json("{}", HttpStatusCode.Unauthorized);
@@ -226,7 +263,7 @@ public sealed class TrayAppControllerTests : IDisposable
         WpfTest.Run(async () =>
         {
             using var controller = Controller();
-            controller.Start();
+            controller.Start(atSignIn ? ["--minimized"] : []);
 
             await WpfTest.WaitUntil(() => controller.LoginWindow is not null);
             Assert.StartsWith("Test Companion: Couldn't discard the rejected login:", Balloon(controller));
@@ -244,6 +281,36 @@ public sealed class TrayAppControllerTests : IDisposable
             await WpfTest.WaitUntil(() => controller.LoginWindow!.LoggedInText.Visibility == System.Windows.Visibility.Collapsed);
             Assert.False(controller.Client.IsLoggedIn);
         });
+    }
+
+    [SkippableFact]
+    public void ATokenThatCantBeReadWhenRejected_OpensLoginEvenAtSignIn()
+    {
+        WindowsOnly.Skip();
+        SaveToken("token");
+        // Locked once the stream has sent the token, so the cleanup can't read it back.
+        FileStream? locked = null;
+        bot.Respond = _ =>
+        {
+            locked ??= new FileStream(AppPaths.TokenFile, FileMode.Open, FileAccess.Read, FileShare.None);
+            return RouteHttpHandler.Json("{}", HttpStatusCode.Unauthorized);
+        };
+
+        try
+        {
+            WpfTest.Run(async () =>
+            {
+                using var controller = Controller();
+                controller.Start(["--minimized"]);
+
+                await WpfTest.WaitUntil(() => controller.LoginWindow is not null);
+                Assert.StartsWith("Test Companion: Couldn't discard the rejected login:", Balloon(controller));
+            });
+        }
+        finally
+        {
+            locked?.Dispose();
+        }
     }
 
     [SkippableFact]
@@ -409,6 +476,24 @@ public sealed class TrayAppControllerTests : IDisposable
 
             controller.Client.Logout();
             controller.OnListenLoopFaulted(null, new InvalidOperationException());
+        });
+    }
+
+    [SkippableFact]
+    public void ListenLoopFault_FromAReplacedClient_IsIgnored()
+    {
+        WindowsOnly.Skip();
+        SaveToken("token");
+        WpfTest.Run(() =>
+        {
+            using var controller = Controller();
+            controller.Start();
+            using var replaced = new CompanionClient(new Uri("https://old.example"), new MemoryTokenStore());
+            var before = controller.TrayIcon.NotifyIcon.BalloonTipText;
+
+            controller.OnListenLoopFaulted(replaced, new InvalidOperationException());
+
+            Assert.Equal(before, controller.TrayIcon.NotifyIcon.BalloonTipText);
         });
     }
 

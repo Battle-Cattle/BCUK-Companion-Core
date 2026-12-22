@@ -69,6 +69,14 @@ public sealed class ApplyUpdateScriptTests : IDisposable
     }
 
     [SkippableFact]
+    public async Task MinimizedApp_IsRelaunchedMinimized()
+    {
+        Assert.Equal(0, await WaitForExitAsync(StartScript(ExitedProcessId(), "-Minimized")));
+
+        await AssertRelaunchedAsync("relaunched --minimized");
+    }
+
+    [SkippableFact]
     public async Task RelaunchFails_LogsWhyAndKeepsTheWorkFolder()
     {
         Process script = StartScriptRelaunching(ExitedProcessId(), Path.Combine(root, "missing", "MyApp.exe"));
@@ -228,12 +236,12 @@ public sealed class ApplyUpdateScriptTests : IDisposable
         if (OperatingSystem.IsWindows())
         {
             string cmd = Path.Combine(root, "relaunch.cmd");
-            File.WriteAllText(cmd, $"@echo relaunched> \"{relaunchMarker}\"\r\n");
+            File.WriteAllText(cmd, $"@echo relaunched %*> \"{relaunchMarker}\"\r\n");
             return cmd;
         }
 
         string sh = Path.Combine(root, "relaunch.sh");
-        File.WriteAllText(sh, $"#!/bin/sh\necho relaunched > '{relaunchMarker}'\n");
+        File.WriteAllText(sh, $"#!/bin/sh\necho relaunched \"$@\" > '{relaunchMarker}'\n");
         File.SetUnixFileMode(sh, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         return sh;
     }
@@ -251,5 +259,29 @@ public sealed class ApplyUpdateScriptTests : IDisposable
     {
         // Start-Process returns as soon as the app starts, so the stub may still be writing.
         await WaitForFileAsync(relaunchMarker);
+    }
+
+    private async Task AssertRelaunchedAsync(string expected)
+    {
+        await AssertRelaunchedAsync();
+        using var timeout = new CancellationTokenSource(ScriptTimeout);
+        while (true)
+        {
+            try
+            {
+                string text = (await File.ReadAllTextAsync(relaunchMarker, timeout.Token)).Trim();
+                if (text.Length > 0)
+                {
+                    Assert.Equal(expected, text);
+                    return;
+                }
+            }
+            catch (IOException)
+            {
+                // The stub still has the file open.
+            }
+
+            await Task.Delay(50, timeout.Token);
+        }
     }
 }

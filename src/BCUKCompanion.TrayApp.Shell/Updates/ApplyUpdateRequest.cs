@@ -1,4 +1,5 @@
 using System.Globalization;
+using BCUKCompanion.TrayApp.Services;
 
 namespace BCUKCompanion.TrayApp.Updates;
 
@@ -10,11 +11,12 @@ namespace BCUKCompanion.TrayApp.Updates;
 /// <param name="WorkDir">The attempt's work folder, which holds the backup and any failure logs.</param>
 /// <param name="Version">The version being installed, recorded in <paramref name="ResultFile"/>; null to record none.</param>
 /// <param name="ResultFile">Where the script records how it went (see <see cref="UpdateAttemptLog"/>); null to record nothing.</param>
+/// <param name="Minimized">Whether to relaunch with <see cref="AutoStartService.MinimizedArgument"/>, so a sign-in start stays quiet.</param>
 internal sealed record ApplyUpdateRequest(
-    int ProcessId, string Source, string Target, string Exe, string WorkDir, string? Version = null, string? ResultFile = null)
+    int ProcessId, string Source, string Target, string Exe, string WorkDir, string? Version = null, string? ResultFile = null, bool Minimized = false)
 {
     /// <summary>The script's named arguments, each value its own argument so no path is ever parsed as script text.</summary>
-    /// <returns>The <c>-Name value</c> pairs, in the order the script declares them.</returns>
+    /// <returns>The <c>-Name value</c> pairs, in the order the script declares them, then the <c>-Minimized</c> switch if set.</returns>
     public IReadOnlyList<string> ToScriptArguments() =>
     [
         "-ProcessId", ProcessId.ToString(CultureInfo.InvariantCulture),
@@ -24,5 +26,6 @@ internal sealed record ApplyUpdateRequest(
         "-WorkDir", WorkDir,
         .. Version is null ? Array.Empty<string>() : ["-Version", Version],
         .. ResultFile is null ? Array.Empty<string>() : ["-ResultFile", ResultFile],
+        .. Minimized ? ["-Minimized"] : Array.Empty<string>(),
     ];
 }
