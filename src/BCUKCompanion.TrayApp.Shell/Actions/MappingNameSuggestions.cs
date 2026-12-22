@@ -34,19 +34,20 @@ internal sealed class MappingNameSuggestions
         _getCompanionClient = getCompanionClient;
     }
 
-    // The ids by title, and titles by id, from the last rewards fetch, with the client that made it.
-    private (CompanionClient Client, IReadOnlyDictionary<string, string> Ids, IReadOnlyDictionary<string, string> Titles)? _rewardIds;
+    // The ids by title, and titles by id, from the last rewards fetch, with the client that made it
+    // and its logout count then.
+    private (CompanionClient Client, int Login, IReadOnlyDictionary<string, string> Ids, IReadOnlyDictionary<string, string> Titles)? _rewardIds;
 
     /// <summary>
     /// The bot's reward ids by title, ignoring case, as of the last rewards fetch; null before one
     /// succeeds, while another is in flight, after one fails, and once the client that fetched them
-    /// has been replaced or logged out.
+    /// has been replaced or logged out (even if it has since logged in again).
     /// </summary>
     public IReadOnlyDictionary<string, string>? LiveRewardIds => CurrentRewards?.Ids;
 
     /// <summary>The last rewards fetch, or null when <see cref="LiveRewardIds"/> would be.</summary>
-    private (CompanionClient Client, IReadOnlyDictionary<string, string> Ids, IReadOnlyDictionary<string, string> Titles)? CurrentRewards =>
-        _rewardIds is { } fetched && ReferenceEquals(fetched.Client, _getCompanionClient?.Invoke()) && fetched.Client.IsLoggedIn
+    private (CompanionClient Client, int Login, IReadOnlyDictionary<string, string> Ids, IReadOnlyDictionary<string, string> Titles)? CurrentRewards =>
+        _rewardIds is { } fetched && ReferenceEquals(fetched.Client, _getCompanionClient?.Invoke()) && fetched.Client.LogoutCount == fetched.Login
             ? fetched
             : null;
 
@@ -172,9 +173,10 @@ internal sealed class MappingNameSuggestions
 
     /// <summary>Keeps the ids and titles of <paramref name="rewards"/> for <see cref="LiveRewardIds"/> and <see cref="LabelFor"/>.</summary>
     /// <param name="client">The client that fetched them.</param>
+    /// <param name="login">The client's <see cref="CompanionClient.LogoutCount"/> from before the fetch.</param>
     /// <param name="rewards">Every reward the bot has.</param>
-    private void RememberRewardIds(CompanionClient client, IReadOnlyList<Reward> rewards) =>
-        _rewardIds = (client, rewards
+    private void RememberRewardIds(CompanionClient client, int login, IReadOnlyList<Reward> rewards) =>
+        _rewardIds = (client, login, rewards
             .Where(r => r.Id.Length > 0 && r.Title.Length > 0)
             .DistinctBy(r => r.Title, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(r => r.Title, r => r.Id, StringComparer.OrdinalIgnoreCase),
@@ -218,6 +220,8 @@ internal sealed class MappingNameSuggestions
     /// <returns>A task that completes once the suggestions are shown or skipped; it never faults.</returns>
     private async Task ShowLiveNamesAsync(CompanionClient client, EventActionTriggerKind kind, int sequence, Action<List<string>> showLiveNames, Action<string> showNotice)
     {
+        // Read before the fetch, so a logout while it's in flight drops its result too.
+        int login = client.LogoutCount;
         LiveNames names;
         string? failure = null;
         try
@@ -250,7 +254,7 @@ internal sealed class MappingNameSuggestions
         string notice = BuildNotice(kind, names.Unavailable);
         if (kind == EventActionTriggerKind.Reward)
         {
-            RememberRewardIds(client, names.Rewards);
+            RememberRewardIds(client, login, names.Rewards);
             if (UnmatchedRewardTitles(names.Rewards) is { Count: > 0 } unmatched)
             {
                 notice = $"No live reward runs these mappings (renamed or deleted?): {string.Join(", ", unmatched)}\n{notice}";

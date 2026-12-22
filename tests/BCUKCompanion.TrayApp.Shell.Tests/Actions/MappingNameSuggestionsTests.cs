@@ -101,6 +101,12 @@ public sealed class MappingNameSuggestionsTests : IDisposable
 
         Assert.Equal(old.ToString(), suggestions.LabelFor(old));
         Assert.Null(suggestions.LiveRewardIds);
+
+        // Logging in again doesn't bring back what an earlier login fetched.
+        client.SetManualToken("another");
+
+        Assert.Equal(old.ToString(), suggestions.LabelFor(old));
+        Assert.Null(suggestions.LiveRewardIds);
     }
 
     [Fact]

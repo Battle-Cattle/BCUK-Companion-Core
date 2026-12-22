@@ -91,9 +91,13 @@ public sealed class BotEventHandlerTests : IDisposable
         /// <summary>When set, holds up finding the devices until it's set.</summary>
         public ManualResetEventSlim? Discovery { get; init; }
 
+        /// <summary>Completes once the devices have been found.</summary>
+        public TaskCompletionSource Discovered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
         public IReadOnlyCollection<string> GetDeviceKeys(IEventActionContext context)
         {
             Discovery?.Wait(TimeSpan.FromSeconds(10));
+            Discovered.TrySetResult();
             return devices;
         }
 
@@ -404,6 +408,7 @@ public sealed class BotEventHandlerTests : IDisposable
             await DrainAsync();
             // The lookup finishing late must not run the actions after all.
             stuck.Set();
+            await redemption.Discovered.Task.WaitAsync(TimeSpan.FromSeconds(5));
             Assert.False(await redemption.Started.WaitAsync(TimeSpan.FromMilliseconds(200)));
             lock (balloons)
             {

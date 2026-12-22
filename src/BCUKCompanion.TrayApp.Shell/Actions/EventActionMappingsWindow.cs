@@ -295,6 +295,19 @@ public abstract class EventActionMappingsWindow<TConfig> : Window where TConfig 
         MappingsList.Items.Refresh();
     }
 
+    /// <summary>
+    /// Redraws the mapping rows. What's known about the rewards can lapse while another window is in
+    /// front, e.g. by logging out in Settings.
+    /// </summary>
+    internal void RefreshMappingRows() => MappingsList.Items.Refresh();
+
+    /// <inheritdoc/>
+    protected override void OnActivated(EventArgs e)
+    {
+        base.OnActivated(e);
+        RefreshMappingRows();
+    }
+
     /// <summary>Shows the suggestions, keeping whatever the user has typed in <see cref="RewardTitleCombo"/>.</summary>
     /// <param name="titles">The names to suggest.</param>
     private void ShowSuggestions(List<string> titles)

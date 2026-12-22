@@ -127,6 +127,27 @@ public sealed class EventActionMappingsWindowTests : IDisposable
     }
 
     [SkippableFact]
+    public void ReturningToTheWindow_RedrawsTheMappingRows()
+    {
+        WindowsOnly.Skip();
+        WpfTest.Run(() =>
+        {
+            var actions = new List<IEventAction>();
+            var window = new TestWindow(store, Config(new EventActionMapping("Hydrate", actions)));
+            window.Show();
+            window.UpdateLayout();
+            var rowContainer = () => (ListBoxItem)window.MappingList.ItemContainerGenerator.ContainerFromIndex(0);
+            actions.Add(new DelayAction { DelaySeconds = 1 });
+
+            window.RefreshMappingRows();
+            window.UpdateLayout();
+
+            Assert.Equal("Hydrate (1 action(s))", RowText(rowContainer()));
+            window.Close();
+        });
+    }
+
+    [SkippableFact]
     public void AddMapping_AddsAndSelectsIt_OrExplainsWhatsMissing()
     {
         WindowsOnly.Skip();
