@@ -352,6 +352,27 @@ public sealed class BotEventHandlerTests : IDisposable
     }
 
     [Fact]
+    public async Task AnEventThatExpiresWhileEarlierDevicesAreBeingFound_IsSkippedAtOnce()
+    {
+        using var discovery = new ManualResetEventSlim();
+        var slow = new GatedAction("lamp") { Discovery = discovery };
+        var later = new GatedAction("lamp");
+        BotEventHandler handler = HandlerFor(slow, later);
+        handler.OnRedemption(client, Redemption(ackRequired: false));
+        handler.OnAdvancedCommand(client, Command());
+
+        clock.Advance(TimeSpan.FromMinutes(3));
+
+        await WaitForAsync(() => http.Requests.Any(r => r.Path == "/api/companion/commands/ack"));
+        Assert.Contains(balloons, b => b.Title == "Skipped Hydrate");
+        discovery.Set();
+        Assert.True(await Starts(slow));
+        slow.FinishOldest();
+        await DrainAsync();
+        Assert.Empty(later.Runs);
+    }
+
+    [Fact]
     public async Task AnExpiredWaitingEvent_IsSkippedAtOnceAndLeavesTheQueues()
     {
         var lamp = new GatedAction("lamp");

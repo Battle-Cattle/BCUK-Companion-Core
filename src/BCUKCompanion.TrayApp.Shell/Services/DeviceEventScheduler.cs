@@ -25,17 +25,33 @@ internal sealed class DeviceEventScheduler
     /// <returns>A task that completes with the result of <paramref name="run"/> or <paramref name="skip"/>.</returns>
     public async Task<T> RunAsync<T>(Func<Task<IReadOnlySet<string>>> findDevices, AckExpiry? expiry, Func<Task<T>> run, Func<Task<T>> skip)
     {
-        using DeviceQueues.Ticket ticket = await JoinAsync(findDevices).ConfigureAwait(true);
-        if (expiry is not null && await expiry.ExpiresBeforeAsync(ticket.Turn).ConfigureAwait(true))
+        Task<DeviceQueues.Ticket> joining = JoinAsync(findDevices);
+        if (expiry is not null && await expiry.ExpiresBeforeAsync(TurnAsync(joining)).ConfigureAwait(true))
         {
-            // Leave before reporting, so events behind this one don't wait for the report.
-            ticket.Dispose();
+            // Not awaited: an event can expire before it has joined, while an earlier one's devices are still being found.
+            _ = LeaveAsync(joining);
             return await skip().ConfigureAwait(true);
         }
 
+        using DeviceQueues.Ticket ticket = await joining.ConfigureAwait(true);
         await ticket.Turn.ConfigureAwait(true);
         return await run().ConfigureAwait(true);
     }
+
+    /// <summary>Waits for an event to join the queues and then for its turn.</summary>
+    /// <param name="joining">Completes with the event's place in the queues.</param>
+    /// <returns>A task that completes when the event may run.</returns>
+    private static async Task TurnAsync(Task<DeviceQueues.Ticket> joining)
+    {
+        DeviceQueues.Ticket ticket = await joining.ConfigureAwait(true);
+        await ticket.Turn.ConfigureAwait(true);
+    }
+
+    /// <summary>Gives up an event's place as soon as it has one, so events behind it don't wait for it.</summary>
+    /// <param name="joining">Completes with the event's place in the queues.</param>
+    /// <returns>A task that completes once the event has left.</returns>
+    private static async Task LeaveAsync(Task<DeviceQueues.Ticket> joining) =>
+        (await joining.ConfigureAwait(true)).Dispose();
 
     /// <summary>Starts finding the event's devices and joins the queues for them.</summary>
     /// <param name="findDevices">Works out the keys of the devices the event uses.</param>
