@@ -141,23 +141,28 @@ public sealed class TrayIconControllerTests
 
             // FromHandle doesn't own the handle, so it's destroyed separately.
             var handle = source.GetHicon();
-            using var hostIcon = System.Drawing.Icon.FromHandle(handle);
-            using var tray = new TrayIconController("Companion", icon: hostIcon);
-
-            // The centre of the lower right quarter, where the dot goes.
-            System.Drawing.Color Corner()
+            try
             {
-                using var shown = tray.NotifyIcon.Icon!.ToBitmap();
-                return shown.GetPixel(shown.Width * 3 / 4, shown.Height * 3 / 4);
+                using var hostIcon = System.Drawing.Icon.FromHandle(handle);
+                using var tray = new TrayIconController("Companion", icon: hostIcon);
+
+                // The centre of the lower right quarter, where the dot goes.
+                System.Drawing.Color Corner()
+                {
+                    using var shown = tray.NotifyIcon.Icon!.ToBitmap();
+                    return shown.GetPixel(shown.Width * 3 / 4, shown.Height * 3 / 4);
+                }
+
+                Assert.Equal(System.Drawing.Color.Red.ToArgb(), Corner().ToArgb());
+                tray.SetConnected(true);
+                Assert.Equal(System.Drawing.Color.Blue.ToArgb(), Corner().ToArgb());
+                tray.SetConnected(false);
+                Assert.Equal(System.Drawing.Color.Red.ToArgb(), Corner().ToArgb());
             }
-
-            Assert.Equal(System.Drawing.Color.Red.ToArgb(), Corner().ToArgb());
-            tray.SetConnected(true);
-            Assert.Equal(System.Drawing.Color.Blue.ToArgb(), Corner().ToArgb());
-            tray.SetConnected(false);
-            Assert.Equal(System.Drawing.Color.Red.ToArgb(), Corner().ToArgb());
-
-            DestroyIcon(handle);
+            finally
+            {
+                DestroyIcon(handle);
+            }
         });
     }
 
