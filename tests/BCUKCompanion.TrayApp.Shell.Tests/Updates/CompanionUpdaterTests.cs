@@ -122,6 +122,35 @@ public sealed class CompanionUpdaterTests : IDisposable
         Assert.Equal(2, installs.Count);
     }
 
+    [Fact]
+    public async Task AnUnpackFailure_GetsOneMoreTryAtLaunch()
+    {
+        var failure = new UpdateUnpackException("Couldn't unpack.", new IOException("Locked."));
+
+        for (int launch = 0; launch < 3; launch++)
+        {
+            await CreateUpdater(new GatedHandler(HttpStatusCode.OK, ReleaseJson("v1.1.0")), installError: failure).RunAsync(interactive: false);
+        }
+
+        Assert.Equal(2, installs.Count);
+    }
+
+    // A failed copy says something about the install itself, so only a failed preparation is forgotten.
+    [Theory]
+    [InlineData("prepareFailed", 2)]
+    [InlineData("restored", 1)]
+    public async Task ATransientFailureOnAManualRetry_ForgetsOnlyAFailedPreparation(string outcome, int expectedInstalls)
+    {
+        RecordAttempt($$"""{"version":"1.1.0","outcome":"{{outcome}}","reported":true}""");
+        ui.ConfirmAnswer = true;
+        await CreateUpdater(new GatedHandler(HttpStatusCode.OK, ReleaseJson("v1.1.0")), installError: new IOException("Dropped."))
+            .RunAsync(interactive: true);
+
+        await CreateUpdater(new GatedHandler(HttpStatusCode.OK, ReleaseJson("v1.1.0"))).RunAsync(interactive: false);
+
+        Assert.Equal(expectedInstalls, installs.Count);
+    }
+
     [Theory]
     [InlineData(HttpStatusCode.NotFound)]
     [InlineData(HttpStatusCode.Gone)]

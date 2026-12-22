@@ -119,11 +119,11 @@ public sealed class GitHubReleaseUpdateChecker
     /// it against the release's checksum — throwing <see cref="InvalidDataException"/> on a
     /// mismatch, so a truncated or corrupted download is never installed. A release with no
     /// checksum is refused the same way before anything is downloaded: <c>companion-release.yml</c>
-    /// always publishes one, so its absence means a hand-made or broken release. On any failure the
-    /// partially written or mismatched file is deleted.
+    /// always publishes one, so its absence means a hand-made or broken release. The zip is written to
+    /// <paramref name="destinationPath"/> only once verified; a failed call leaves what was there.
     /// </summary>
     /// <param name="update">The release to download, as returned by <see cref="CheckForUpdateAsync"/>.</param>
-    /// <param name="destinationPath">The full path to write the zip to; an existing file is overwritten.</param>
+    /// <param name="destinationPath">The full path to write the zip to; an existing file is replaced on success.</param>
     /// <param name="cancellationToken">Cancels the download.</param>
     /// <returns>A task that completes once the zip has been downloaded and its checksum verified.</returns>
     public async Task DownloadAsync(AvailableUpdate update, string destinationPath, CancellationToken cancellationToken = default)
@@ -134,35 +134,36 @@ public sealed class GitHubReleaseUpdateChecker
                 $"Release {update.TagName} has no checksum file, so it can't be verified. Download it manually if you trust it.");
         }
 
-        using (var response = await http.GetAsync(update.DownloadUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false))
-        {
-            response.EnsureSuccessStatusCode();
-            var file = File.Create(destinationPath);
-            try
-            {
-                await using (file.ConfigureAwait(false))
-                {
-                    await response.Content.CopyToAsync(file, cancellationToken).ConfigureAwait(false);
-                }
-            }
-            catch
-            {
-                // Only reached once File.Create succeeded, so this deletes the partial file this
-                // call wrote, never a pre-existing one it failed to open.
-                TryDelete(destinationPath);
-                throw;
-            }
-        }
-
+        // Downloaded and verified beside the destination first, so a failed call never touches a file
+        // already there, e.g. one another call has just written to the same path.
+        string partPath = $"{destinationPath}.{Guid.NewGuid():N}.part";
         try
         {
+            await DownloadToAsync(update.DownloadUrl, partPath, cancellationToken).ConfigureAwait(false);
             var checksumText = await http.GetStringAsync(update.ChecksumUrl, cancellationToken).ConfigureAwait(false);
-            await VerifySha256Async(destinationPath, checksumText, cancellationToken).ConfigureAwait(false);
+            await VerifySha256Async(partPath, checksumText, cancellationToken).ConfigureAwait(false);
+            File.Move(partPath, destinationPath, overwrite: true);
         }
-        catch
+        finally
         {
-            TryDelete(destinationPath);
-            throw;
+            // Nothing left to delete once it has been moved into place.
+            TryDelete(partPath);
+        }
+    }
+
+    /// <summary>Downloads <paramref name="url"/> into a new file at <paramref name="path"/>.</summary>
+    /// <param name="url">The file to download.</param>
+    /// <param name="path">The full path to write it to.</param>
+    /// <param name="cancellationToken">Cancels the download.</param>
+    /// <returns>A task that completes once the whole file has been written.</returns>
+    private async Task DownloadToAsync(Uri url, string path, CancellationToken cancellationToken)
+    {
+        using var response = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+        response.EnsureSuccessStatusCode();
+        var file = File.Create(path);
+        await using (file.ConfigureAwait(false))
+        {
+            await response.Content.CopyToAsync(file, cancellationToken).ConfigureAwait(false);
         }
     }
 

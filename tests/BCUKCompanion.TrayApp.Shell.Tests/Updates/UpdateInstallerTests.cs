@@ -181,6 +181,36 @@ public sealed class UpdateInstallerTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task PrepareAndLaunchAsync_LeavesAWorkFolderThatAlreadyExists()
+    {
+        string dataFolderName = $"bcuk-update-installer-{Guid.NewGuid():N}";
+        string workRoot = Path.Combine(Path.GetTempPath(), $"{dataFolderName}.Update");
+        string earlier = Path.Combine(workRoot, "v1.1.0-clash");
+        Directory.CreateDirectory(earlier);
+        string backup = Path.Combine(earlier, "backup.txt");
+        File.WriteAllText(backup, "old build");
+        var handler = new DownloadHandler([], string.Empty);
+        var checker = new GitHubReleaseUpdateChecker(
+            "Battle-Cattle", "App", new AppVersion(new Version(1, 0, 0), false), new HttpClient(handler));
+        var update = new AvailableUpdate(
+            new Version(1, 1, 0), "v1.1.0", new Uri("https://example.test/update.zip"),
+            new Uri("https://example.test/release"), new Uri("https://example.test/update.zip.sha256"));
+        var installer = new UpdateInstaller(checker, dataFolderName, "result.json", () => false) { NewAttemptStamp = () => "clash" };
+
+        try
+        {
+            await Assert.ThrowsAsync<IOException>(() => installer.PrepareAndLaunchAsync(update));
+
+            Assert.Equal("old build", File.ReadAllText(backup));
+            Assert.Empty(handler.Paths);
+        }
+        finally
+        {
+            Directory.Delete(workRoot, recursive: true);
+        }
+    }
+
     [SkippableFact]
     public async Task PrepareAndLaunchAsync_ReportsTheFailureWhenTheWorkFolderCannotBeDeleted()
     {
@@ -229,14 +259,14 @@ public sealed class UpdateInstallerTests : IDisposable
     [InlineData("lib/a.dll", "lib")]
     [InlineData("lib/", "lib")]
     [InlineData("data/", "App.exe")] // A folder entry that carries content.
-    public void ExtractAndVerify_AZipThatCantBeUnpacked_IsABrokenZipNotAFileError(string first, string second) =>
+    public void ExtractAndVerify_AZipThatCantBeUnpacked_IsAnUnpackFailureNotAFileError(string first, string second) =>
         AssertCantBeUnpacked(first, second);
 
     // These names only collide on Windows: it ignores case and replaces characters it can't use.
     [SkippableTheory]
     [InlineData("App.exe", "app.exe")]
     [InlineData("lib?.dll", "lib*.dll")]
-    public void ExtractAndVerify_NamesWindowsTreatsAsOne_IsABrokenZipNotAFileError(string first, string second)
+    public void ExtractAndVerify_NamesWindowsTreatsAsOne_IsAnUnpackFailureNotAFileError(string first, string second)
     {
         WindowsOnly.Skip();
 
@@ -254,7 +284,7 @@ public sealed class UpdateInstallerTests : IDisposable
 
         string zip = CreateZip(entries);
 
-        var ex = Assert.Throws<InvalidDataException>(() => UpdateInstaller.ExtractAndVerify(zip, Path.Combine(root, "dup"), "App.exe"));
+        var ex = Assert.Throws<UpdateUnpackException>(() => UpdateInstaller.ExtractAndVerify(zip, Path.Combine(root, "dup"), "App.exe"));
 
         Assert.NotNull(ex.InnerException);
     }

@@ -48,8 +48,8 @@ this repo.
 
    ```xml
    <ItemGroup>
-     <PackageReference Include="BCUKCompanion.Core" Version="0.24.2" />
-     <PackageReference Include="BCUKCompanion.TrayApp.Shell" Version="0.22.2" />
+     <PackageReference Include="BCUKCompanion.Core" Version="0.24.3" />
+     <PackageReference Include="BCUKCompanion.TrayApp.Shell" Version="0.22.3" />
    </ItemGroup>
    ```
 
@@ -187,7 +187,8 @@ files in place via a PowerShell script once the app exits, then relaunches it.
 The script records how it went, and the next launch shows a balloon saying
 which version is now running, or why the install failed and where its logs are.
 A download that fails on a network or file error, or times out, is tried again at the next launch.
-Other failures, such as a bad checksum, a zip that can't be unpacked, a release file that isn't there or a permission error, aren't retried
+A zip that can't be unpacked gets one more try at a later launch, since a full disk or an antivirus lock looks the same as a broken zip.
+Other failures, such as a bad checksum, a release file that isn't there or a permission error, aren't retried
 automatically; "Check for updates..." still offers that version.
 
 Releases must have the shape `.github/workflows/companion-release.yml`

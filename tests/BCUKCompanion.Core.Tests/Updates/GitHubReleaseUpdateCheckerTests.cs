@@ -176,6 +176,13 @@ public sealed class GitHubReleaseUpdateCheckerTests : IDisposable
 
         await Assert.ThrowsAsync<InvalidDataException>(() => CreateChecker(handler).DownloadAsync(update, tempFile));
         Assert.False(File.Exists(tempFile));
+        Assert.Empty(PartFiles());
+
+        // A file already at the destination, e.g. from another call, is left alone.
+        await File.WriteAllTextAsync(tempFile, "someone else's");
+        await Assert.ThrowsAsync<InvalidDataException>(() => CreateChecker(handler).DownloadAsync(update, tempFile));
+        Assert.Equal("someone else's", await File.ReadAllTextAsync(tempFile));
+        Assert.Empty(PartFiles());
     }
 
     [Fact]
@@ -223,6 +230,9 @@ public sealed class GitHubReleaseUpdateCheckerTests : IDisposable
     }
 
     /// <summary>Serves a fixed body per request path.</summary>
+    private string[] PartFiles() =>
+        Directory.GetFiles(Path.GetDirectoryName(tempFile) ?? ".", $"{Path.GetFileName(tempFile)}.*.part");
+
     private sealed class RoutingHandler(Dictionary<string, string> bodies) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>

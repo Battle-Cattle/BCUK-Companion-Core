@@ -10,11 +10,13 @@ namespace BCUKCompanion.TrayApp.Updates;
 /// <param name="Outcome">One of the <see cref="UpdateAttempt"/> outcome constants.</param>
 /// <param name="WorkDir">The attempt's work folder, which keeps the logs and backup when it failed.</param>
 /// <param name="Reported">Whether the app has already told the user about this attempt.</param>
+/// <param name="UnpackFailures">How many times in a row this version couldn't be unpacked; 0 when that isn't why it failed.</param>
 internal sealed record UpdateAttempt(
     [property: JsonPropertyName("version")] string Version,
     [property: JsonPropertyName("outcome")] string Outcome,
     [property: JsonPropertyName("workDir")] string? WorkDir = null,
-    [property: JsonPropertyName("reported")] bool Reported = false)
+    [property: JsonPropertyName("reported")] bool Reported = false,
+    [property: JsonPropertyName("unpackFailures")] int UnpackFailures = 0)
 {
     /// <summary>The new build was copied in and started.</summary>
     public const string Installed = "installed";
@@ -79,6 +81,19 @@ internal sealed class UpdateAttemptLog
     /// <summary>Records that the user has been told about <paramref name="attempt"/>, so it isn't reported again.</summary>
     /// <param name="attempt">The attempt just reported.</param>
     public void MarkReported(UpdateAttempt attempt) => Write(attempt with { Reported = true });
+
+    /// <summary>Forgets the last attempt, best-effort.</summary>
+    public void Clear()
+    {
+        try
+        {
+            File.Delete(Path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Best-effort: the launch check keeps skipping the version, as it did before.
+        }
+    }
 
     /// <summary>Saves <paramref name="attempt"/> as the last attempt, best-effort.</summary>
     /// <param name="attempt">The attempt to record.</param>
