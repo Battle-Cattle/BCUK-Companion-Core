@@ -79,14 +79,14 @@ internal sealed class TrayAppController : IDisposable
     /// updater, then starts listening or shows the Login window. If another instance already
     /// holds the lock, says so and shuts the application down instead.
     /// </summary>
-    /// <param name="minimized">
-    /// Windows started the app at sign-in: instead of opening the Login window when there's no
-    /// usable login, say so in a balloon.
+    /// <param name="args">
+    /// The command line, or null for this process's. When it says Windows started the app at
+    /// sign-in, a missing or rejected login is reported in a balloon instead of opening the Login window.
     /// </param>
     /// <returns>True once started; false if another instance is already running.</returns>
-    public bool Start(bool minimized = false)
+    public bool Start(IReadOnlyList<string>? args = null)
     {
-        _isStartingQuietly = minimized;
+        _isStartingQuietly = AutoStartService.WasStartedMinimized(args ?? Environment.GetCommandLineArgs());
         AppPaths.Configure(_options.DataFolderName);
         AutoStartService.Configure(_options.DataFolderName);
 

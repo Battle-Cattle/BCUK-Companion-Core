@@ -206,7 +206,7 @@ public sealed class TrayAppControllerTests : IDisposable
         {
             using var controller = Controller();
 
-            Assert.True(controller.Start(minimized: true));
+            Assert.True(controller.Start(["--minimized"]));
 
             Assert.Null(controller.LoginWindow);
             Assert.Equal("Test Companion: You're not logged in. Right-click the Test Companion tray icon to log in.", Balloon(controller));
@@ -225,7 +225,7 @@ public sealed class TrayAppControllerTests : IDisposable
         WpfTest.Run(async () =>
         {
             using var controller = Controller();
-            controller.Start(minimized: true);
+            controller.Start(["--minimized"]);
 
             await WpfTest.WaitUntil(() => Balloon(controller).Contains("no longer valid"));
             Assert.Null(controller.LoginWindow);
