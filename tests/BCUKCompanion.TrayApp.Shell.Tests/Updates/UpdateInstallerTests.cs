@@ -222,12 +222,29 @@ public sealed class UpdateInstallerTests : IDisposable
         }
     }
 
-    [Fact]
-    public void ExtractAndVerify_AZipListingAFileTwice_IsABrokenZipNotAFileError()
+    [Theory]
+    [InlineData("App.exe", "app.exe")]
+    [InlineData("App.exe", "./App.exe")]
+    [InlineData("App.exe", "../outside.txt")]
+    [InlineData("lib", "lib/a.dll")]
+    [InlineData("lib/a.dll", "LIB")]
+    [InlineData("lib/", "lib")]
+    public void ExtractAndVerify_AZipThatCanNeverBeExtracted_IsABrokenZipNotAFileError(string first, string second)
     {
-        string zip = CreateZip(("App.exe", "new"), ("app.exe", "newer"));
+        string zip = CreateZip((first, "new"), (second, "newer"));
 
         Assert.Throws<InvalidDataException>(() => UpdateInstaller.ExtractAndVerify(zip, Path.Combine(root, "dup"), "App.exe"));
+    }
+
+    [Fact]
+    public void ExtractAndVerify_AFolderListedTwice_IsStillExtracted()
+    {
+        string zip = CreateZip(("lib/", ""), ("lib/", ""), ("lib/a.dll", "lib"), ("App.exe", "new"));
+        string staging = Path.Combine(root, "folders");
+
+        UpdateInstaller.ExtractAndVerify(zip, staging, "App.exe");
+
+        Assert.Equal("lib", File.ReadAllText(Path.Combine(staging, "lib", "a.dll")));
     }
 
     [Fact]

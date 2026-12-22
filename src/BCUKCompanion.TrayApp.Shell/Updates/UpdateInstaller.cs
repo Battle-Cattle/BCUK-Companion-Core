@@ -119,10 +119,10 @@ internal sealed class UpdateInstaller(
     /// <param name="zipPath">The downloaded, checksum-verified release zip.</param>
     /// <param name="stagingDir">The empty folder to extract it into.</param>
     /// <param name="exeName">The running executable's file name, e.g. <c>MyApp.exe</c>.</param>
-    /// <exception cref="InvalidDataException">The zip lists a file twice, or doesn't contain <paramref name="exeName"/> at its root.</exception>
+    /// <exception cref="InvalidDataException">The zip can't be extracted as it is, or doesn't contain <paramref name="exeName"/> at its root.</exception>
     internal static void ExtractAndVerify(string zipPath, string stagingDir, string exeName)
     {
-        EnsureNoDuplicateEntries(zipPath);
+        EnsureExtractable(zipPath, stagingDir);
         ZipFile.ExtractToDirectory(zipPath, stagingDir);
         if (!File.Exists(Path.Combine(stagingDir, exeName)))
         {
@@ -131,18 +131,51 @@ internal sealed class UpdateInstaller(
     }
 
     /// <summary>
-    /// Rejects a zip that lists the same file twice. Extracting it would fail with an
-    /// <see cref="IOException"/>, which looks like a passing disk problem and would be retried.
+    /// Rejects a zip that can never be extracted: an entry outside the folder, two files with one
+    /// destination, or one destination used as both a file and a folder. Extracting it would fail
+    /// with an <see cref="IOException"/>, which looks like a passing disk problem and would be retried.
     /// </summary>
     /// <param name="zipPath">The downloaded release zip.</param>
-    /// <exception cref="InvalidDataException">Two entries name the same file, ignoring case as Windows does.</exception>
-    private static void EnsureNoDuplicateEntries(string zipPath)
+    /// <param name="stagingDir">The folder it will be extracted into.</param>
+    /// <exception cref="InvalidDataException">The zip has one of those defects, comparing names ignoring case as Windows does.</exception>
+    private static void EnsureExtractable(string zipPath, string stagingDir)
     {
+        string root = Path.GetFullPath(stagingDir) + Path.DirectorySeparatorChar;
+        var files = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var folders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         using var archive = ZipFile.OpenRead(zipPath);
-        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        if (archive.Entries.Any(entry => !names.Add(entry.FullName.Replace('\\', '/'))))
+        foreach (var entry in archive.Entries)
         {
-            throw new InvalidDataException("The downloaded update lists the same file twice.");
+            string path = Path.GetFullPath(Path.Combine(root, entry.FullName));
+            if (!path.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidDataException("The downloaded update has a file outside its own folder.");
+            }
+
+            // A folder listed twice is harmless; only files can't share a destination.
+            if (!Path.EndsInDirectorySeparator(path) && !files.Add(path))
+            {
+                throw new InvalidDataException("The downloaded update lists the same file twice.");
+            }
+
+            AddFolders(folders, root, path);
+        }
+
+        if (files.Overlaps(folders))
+        {
+            throw new InvalidDataException("The downloaded update uses one name for both a file and a folder.");
+        }
+    }
+
+    /// <summary>Adds every folder below <paramref name="root"/> that extracting <paramref name="path"/> needs.</summary>
+    /// <param name="folders">The set to add to.</param>
+    /// <param name="root">The extraction folder, ending in a separator.</param>
+    /// <param name="path">An entry's full destination; a folder entry's ends in a separator.</param>
+    private static void AddFolders(HashSet<string> folders, string root, string path)
+    {
+        for (string? folder = Path.GetDirectoryName(path); folder?.Length >= root.Length; folder = Path.GetDirectoryName(folder))
+        {
+            folders.Add(folder);
         }
     }
 
