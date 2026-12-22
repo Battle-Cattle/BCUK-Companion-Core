@@ -22,9 +22,17 @@ public class EventActionDispatcherRewardIdTests
     [Fact]
     public async Task RenamedReward_StillMatchesById()
     {
-        await RedeemAsync("Drink", "a", Mapping("Hydrate", "a", "old"), Mapping("Drink", null, "title"));
+        await RedeemAsync("Drink", "a", Mapping("Hydrate", "a", "old"), Mapping("Drink", "b", "other"));
 
         Assert.Equal(["old"], _ran);
+    }
+
+    [Fact]
+    public async Task IdMatch_AlsoRunsSameTitleMappingsWithoutAnId_InMappingOrder()
+    {
+        await RedeemAsync("Hydrate", "a", Mapping("hydrate", null, "unbound"), Mapping("Hydrate", "a", "bound"));
+
+        Assert.Equal(["unbound", "bound"], _ran);
     }
 
     [Fact]

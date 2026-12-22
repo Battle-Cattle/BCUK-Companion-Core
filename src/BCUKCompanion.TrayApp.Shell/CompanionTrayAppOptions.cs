@@ -42,8 +42,8 @@ public sealed class CompanionTrayAppOptions
     /// Redemptions' and advanced commands' actions run as soon as they arrive, except that events
     /// whose actions use the same device run one at a time, in arrival order, so two mappings can't
     /// interleave on it. Actions declare their devices by implementing
-    /// <see cref="IDeviceEventAction"/>; an action that declares none never waits and never makes
-    /// another event wait. An event holds its devices until all its actions, Delay actions
+    /// <see cref="IDeviceEventAction"/>; an event whose actions declare none never waits for
+    /// another event's devices. An event holds its devices until all its actions, Delay actions
     /// included, have finished, and its <see cref="OnBotEventAsync"/> waits with them. An event
     /// waiting for a device keeps reporting progress, and is skipped if the bot stops waiting for it.
     /// </para>

@@ -38,8 +38,9 @@ public sealed class EventActionDispatcher(
 
     /// <summary>
     /// Resolves the actions a redemption or an advanced command will run, without running them. A
-    /// redemption matches the reward mappings holding its <c>rewardId</c>, or, when none does,
-    /// those whose title is its <c>rewardTitle</c>; a command matches by <c>commandName</c>.
+    /// redemption matches the reward mappings holding its <c>rewardId</c>, plus those with no id
+    /// whose title is its <c>rewardTitle</c>; when none holds its id, every mapping with that title
+    /// matches. A command matches by <c>commandName</c>.
     /// </summary>
     /// <param name="botEvent">The event received from the bot.</param>
     /// <returns>The resolved actions and the devices they use, or null if the event isn't one mappings apply to.</returns>
@@ -84,7 +85,7 @@ public sealed class EventActionDispatcher(
     public Task<EventDispatchResult> DispatchAsync(EventActionMapping mapping, CancellationToken cancellationToken = default)
         => Bind(mapping.RewardTitle, mapping.Actions, null).RunAsync(cancellationToken);
 
-    /// <summary>The actions of the mappings that match: by reward id when a mapping holds it, else by name.</summary>
+    /// <summary>The actions of the mappings that match: by reward id (plus same-name mappings with no id) when a mapping holds it, else by name.</summary>
     /// <param name="name">The reward title or command name, matched case-insensitively.</param>
     /// <param name="kind">Which kind of mapping to match.</param>
     /// <param name="rewardId">The reward id to match first; null or empty to match by name only.</param>
@@ -93,11 +94,11 @@ public sealed class EventActionDispatcher(
     {
         var candidates = mappingsProvider().Where(m => m.TriggerKind == kind).ToList();
 
-        var matches = string.IsNullOrEmpty(rewardId) ? [] : candidates.Where(m => m.RewardId == rewardId).ToList();
-        if (matches.Count == 0)
-        {
-            matches = candidates.Where(m => string.Equals(m.RewardTitle, name, StringComparison.OrdinalIgnoreCase)).ToList();
-        }
+        bool HasName(EventActionMapping m) => string.Equals(m.RewardTitle, name, StringComparison.OrdinalIgnoreCase);
+        var idKnown = !string.IsNullOrEmpty(rewardId) && candidates.Any(m => m.RewardId == rewardId);
+        var matches = candidates.Where(idKnown
+            ? m => m.RewardId == rewardId || (m.RewardId is null && HasName(m))
+            : HasName);
 
         return matches.SelectMany(m => m.Actions).ToList();
     }

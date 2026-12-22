@@ -119,16 +119,20 @@ CompanionTrayApplication.Run(new CompanionTrayAppOptions
   except that events using the same device run one at a time, in arrival
   order, so two mappings can't interleave on it (balloons and `OnBotEvent`
   still fire as each event arrives). An action declares the devices it uses by
-  implementing `IDeviceEventAction`; one that declares none never waits and
-  never makes another event wait. An event holds its devices until all its
+  implementing `IDeviceEventAction`; an event whose actions declare none never
+  waits for another event's devices. An event holds its devices until all its
   actions, Delay actions included, have finished, and one waiting for a device
   is skipped if the bot stops waiting for it. **Upgrading from Shell 0.20:**
   `RunEventActionsConcurrently` is gone, and nothing is serialized until your
-  actions declare their devices.
+  actions declare their devices. Devices are only read from the actions of a
+  `CreateEventActionDispatcher` mapping: an app that runs its own dispatch in
+  `OnBotEventAsync` must switch to a dispatcher or serialize device use itself.
 - A reward mapping made by picking a live reward stores its Twitch reward id
   (`EventActionMapping.RewardId`), so it keeps working when the reward is
-  renamed. Mappings without one match by title, and the mappings window names
-  any that no live reward matches.
+  renamed. A redemption runs the mappings holding its reward id, plus any
+  same-title mappings with no id. If no mapping holds the id, every mapping with
+  the title runs, including one bound to another id (a deleted and recreated
+  reward). The mappings window names any mapping that no live reward matches.
 - `EventActionMapping.TriggerKind` decides whether a mapping matches a
   reward title (`Reward`, the default — configs saved before this field
   existed load as rewards) or an advanced command name (`Command`); the
