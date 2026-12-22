@@ -135,6 +135,19 @@ public sealed class CompanionUpdaterTests : IDisposable
         Assert.Equal(2, installs.Count);
     }
 
+    [Fact]
+    public async Task AnUnpackFailureOnAManualRetry_DoesNotReArmAVersionWhoseCopyFailed()
+    {
+        RecordAttempt("""{"version":"1.1.0","outcome":"restored","reported":true}""");
+        ui.ConfirmAnswer = true;
+        var failure = new UpdateUnpackException("Couldn't unpack.", new IOException("Locked."));
+        await CreateUpdater(new GatedHandler(HttpStatusCode.OK, ReleaseJson("v1.1.0")), installError: failure).RunAsync(interactive: true);
+
+        await CreateUpdater(new GatedHandler(HttpStatusCode.OK, ReleaseJson("v1.1.0"))).RunAsync(interactive: false);
+
+        Assert.Single(installs);
+    }
+
     // A failed copy says something about the install itself, so only a failed preparation is forgotten.
     [Theory]
     [InlineData("prepareFailed", 2)]

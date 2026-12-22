@@ -223,7 +223,8 @@ internal sealed class CompanionUpdater
     }
 
     /// <summary>
-    /// Updates the attempt record after a failed preparation. A failure that won't fix itself is
+    /// Updates the attempt record after a failed preparation. A record of what the swap script did with
+    /// this version is kept, so a failed copy still stops unattended retries. A failure that won't fix itself is
     /// recorded so the launch check doesn't retry it on every start; a transient one from a menu
     /// click forgets an earlier such record, so the launch check tries again.
     /// </summary>
@@ -233,13 +234,18 @@ internal sealed class CompanionUpdater
     private void RecordInstallFailure(string version, Exception ex, bool interactive)
     {
         UpdateAttempt? last = attempts.Read() is { } attempt && attempt.Version == version ? attempt : null;
+        if (last is not null && last.Outcome != UpdateAttempt.PrepareFailed)
+        {
+            return;
+        }
+
         if (!IsTransient(ex))
         {
             int unpackFailures = ex is UpdateUnpackException ? (last?.UnpackFailures ?? 0) + 1 : 0;
             // Reported: true, as the caller tells the user at once.
             attempts.Write(new UpdateAttempt(version, UpdateAttempt.PrepareFailed, Reported: true, UnpackFailures: unpackFailures));
         }
-        else if (interactive && last?.Outcome == UpdateAttempt.PrepareFailed)
+        else if (interactive && last is not null)
         {
             attempts.Clear();
         }
