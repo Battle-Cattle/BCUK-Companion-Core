@@ -373,6 +373,46 @@ public sealed class BotEventHandlerTests : IDisposable
     }
 
     [Fact]
+    public async Task ADeviceLookupThatNeverFinishes_IsFailedSoLaterDeviceEventsStillRun()
+    {
+        using var stuck = new ManualResetEventSlim();
+        var redemption = new GatedAction("lamp") { Discovery = stuck };
+        var command = new GatedAction("treadmill");
+        BotEventHandler handler = CreateHandler(new CompanionTrayAppOptions
+        {
+            CreateEventActionDispatcher = () => new EventActionDispatcher(
+                () =>
+                [
+                    new EventActionMapping("Lights", [redemption]),
+                    new EventActionMapping("Hydrate", [command], EventActionTriggerKind.Command),
+                ],
+                () => new EmptyContext()),
+        });
+
+        try
+        {
+            handler.OnRedemption(client, Redemption(ackRequired: false));
+            handler.OnAdvancedCommand(client, Command(ackRequired: false));
+            Assert.False(await command.Started.WaitAsync(TimeSpan.FromMilliseconds(100)));
+
+            clock.Advance(BotEventHandler.LookupLimit);
+
+            Assert.True(await command.Started.WaitAsync(TimeSpan.FromSeconds(5)));
+            command.FinishOldest();
+            await DrainAsync();
+            Assert.Empty(redemption.Runs);
+            lock (balloons)
+            {
+                Assert.Contains(balloons, b => b.Text.Contains("took too long", StringComparison.Ordinal));
+            }
+        }
+        finally
+        {
+            stuck.Set();
+        }
+    }
+
+    [Fact]
     public async Task ASkippedEventWhoseDevicesAreNeverFound_DoesNotHoldUpLaterOnes()
     {
         using var discovery = new ManualResetEventSlim();

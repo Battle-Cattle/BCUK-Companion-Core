@@ -34,16 +34,50 @@ internal sealed class MappingNameSuggestions
         _getCompanionClient = getCompanionClient;
     }
 
-    // The ids from the last rewards fetch, with the client that made it.
-    private (CompanionClient Client, IReadOnlyDictionary<string, string> Ids)? _rewardIds;
+    // The ids by title, and titles by id, from the last rewards fetch, with the client that made it.
+    private (CompanionClient Client, IReadOnlyDictionary<string, string> Ids, IReadOnlyDictionary<string, string> Titles)? _rewardIds;
 
     /// <summary>
     /// The bot's reward ids by title, ignoring case, as of the last rewards fetch; null before one
     /// succeeds, while another is in flight, after one fails, and once the client that fetched them
     /// has been replaced.
     /// </summary>
-    public IReadOnlyDictionary<string, string>? LiveRewardIds =>
-        _rewardIds is { } fetched && ReferenceEquals(fetched.Client, _getCompanionClient?.Invoke()) ? fetched.Ids : null;
+    public IReadOnlyDictionary<string, string>? LiveRewardIds => CurrentRewards?.Ids;
+
+    /// <summary>The last rewards fetch, or null when <see cref="LiveRewardIds"/> would be.</summary>
+    private (CompanionClient Client, IReadOnlyDictionary<string, string> Ids, IReadOnlyDictionary<string, string> Titles)? CurrentRewards =>
+        _rewardIds is { } fetched && ReferenceEquals(fetched.Client, _getCompanionClient?.Invoke()) ? fetched : null;
+
+    /// <summary>
+    /// The mapping's row in the mappings list. When reward mappings share a title, one bound to a reward
+    /// that has since been renamed or deleted says so, which tells the rows apart.
+    /// </summary>
+    /// <param name="mapping">The mapping to label.</param>
+    /// <returns>The mapping's own label, followed by what happened to its reward when that's needed.</returns>
+    public string LabelFor(EventActionMapping mapping)
+    {
+        string label = mapping.ToString();
+        if (mapping.RewardId is not { } rewardId || CurrentRewards is not { } rewards || !SharesTitle(mapping))
+        {
+            return label;
+        }
+
+        if (!rewards.Titles.TryGetValue(rewardId, out string? title))
+        {
+            return $"{label} - reward no longer exists";
+        }
+
+        return string.Equals(title, mapping.RewardTitle, StringComparison.OrdinalIgnoreCase)
+            ? label
+            : $"{label} - reward now called \"{title}\"";
+    }
+
+    /// <summary>Whether another mapping of the same kind has this mapping's title, ignoring case.</summary>
+    /// <param name="mapping">The mapping to compare the others with.</param>
+    /// <returns>True when the title alone doesn't identify the mapping.</returns>
+    private bool SharesTitle(EventActionMapping mapping) =>
+        _editor.Mappings.Count(m => m.TriggerKind == mapping.TriggerKind
+            && string.Equals(m.RewardTitle, mapping.RewardTitle, StringComparison.OrdinalIgnoreCase)) > 1;
 
     /// <summary>
     /// Hands <paramref name="showMappedNames"/> the names already mapped for <paramref name="kind"/>
@@ -133,14 +167,18 @@ internal sealed class MappingNameSuggestions
             .ToList();
     }
 
-    /// <summary>Keeps the ids of <paramref name="rewards"/> for <see cref="LiveRewardIds"/>.</summary>
+    /// <summary>Keeps the ids and titles of <paramref name="rewards"/> for <see cref="LiveRewardIds"/> and <see cref="LabelFor"/>.</summary>
     /// <param name="client">The client that fetched them.</param>
     /// <param name="rewards">Every reward the bot has.</param>
     private void RememberRewardIds(CompanionClient client, IReadOnlyList<Reward> rewards) =>
         _rewardIds = (client, rewards
             .Where(r => r.Id.Length > 0 && r.Title.Length > 0)
             .DistinctBy(r => r.Title, StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(r => r.Title, r => r.Id, StringComparer.OrdinalIgnoreCase));
+            .ToDictionary(r => r.Title, r => r.Id, StringComparer.OrdinalIgnoreCase),
+            rewards
+            .Where(r => r.Id.Length > 0)
+            .DistinctBy(r => r.Id)
+            .ToDictionary(r => r.Id, r => r.Title));
 
     /// <summary>
     /// Builds the note shown once names have loaded: how to get missing entries to appear, and

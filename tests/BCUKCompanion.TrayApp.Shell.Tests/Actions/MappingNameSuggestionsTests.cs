@@ -54,6 +54,37 @@ public sealed class MappingNameSuggestionsTests : IDisposable
     private Task? Refresh(MappingNameSuggestions suggestions, EventActionTriggerKind kind = EventActionTriggerKind.Reward) =>
         suggestions.Refresh(kind, mapped.Add, live.Add, notices.Add);
 
+    [Theory]
+    [InlineData("3", "Hydrate (0 action(s)) - reward now called \"lights\"")]
+    [InlineData("9", "Hydrate (0 action(s)) - reward no longer exists")]
+    public async Task MappingsSharingATitle_AreToldApartByWhatHappenedToTheirReward(string oldId, string expected)
+    {
+        var old = new EventActionMapping("Hydrate", []) { RewardId = oldId };
+        var current = new EventActionMapping("Hydrate", []) { RewardId = "1" };
+        var shared = new EventActionMappingsEditor([old, current]);
+        const string rewards = """{"ok":true,"rewards":[{"id":"1","title":"hydrate","isEnabled":true},{"id":"3","title":"lights","isEnabled":true}]}""";
+        CompanionClient client = Client(Answering(rewards));
+        var suggestions = new MappingNameSuggestions(shared, () => client);
+        Assert.Equal(old.ToString(), suggestions.LabelFor(old));
+
+        await Refresh(suggestions)!;
+
+        Assert.Equal(expected, suggestions.LabelFor(old));
+        Assert.Equal(current.ToString(), suggestions.LabelFor(current));
+    }
+
+    [Fact]
+    public async Task ARenamedRewardsMapping_IsLeftAloneWhileItsTitleIsItsOwn()
+    {
+        var mapping = new EventActionMapping("Hydrate", []) { RewardId = "3" };
+        CompanionClient client = Client(Answering());
+        var suggestions = new MappingNameSuggestions(new EventActionMappingsEditor([mapping]), () => client);
+
+        await Refresh(suggestions)!;
+
+        Assert.Equal(mapping.ToString(), suggestions.LabelFor(mapping));
+    }
+
     [Fact]
     public void WithoutAClient_ShowsOnlyTheMappedNames()
     {

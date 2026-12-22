@@ -97,6 +97,28 @@ public sealed class EventActionMappingsWindowTests : IDisposable
     private static EventActionMapping Mapping(string title, params IEventAction[] actions) => new(title, actions);
 
     [SkippableFact]
+    public void MappingRows_AreLabelled_AndRefreshingKeepsTheSelectedAction()
+    {
+        WindowsOnly.Skip();
+        WpfTest.Run(() =>
+        {
+            var window = new TestWindow(store, Config(Mapping("Hydrate", new DelayAction { DelaySeconds = 1 })));
+            window.Show();
+            window.Select(0);
+            window.ActionList.SelectedIndex = 0;
+
+            window.ClickRefresh();
+            window.UpdateLayout();
+
+            var row = (ListBoxItem)window.MappingList.ItemContainerGenerator.ContainerFromIndex(0);
+            Assert.Contains(WpfTest.All<TextBlock>(row), text => text.Text == "Hydrate (1 action(s))");
+            Assert.Equal(0, window.MappingList.SelectedIndex);
+            Assert.Equal(0, window.ActionList.SelectedIndex);
+            window.Close();
+        });
+    }
+
+    [SkippableFact]
     public void AddMapping_AddsAndSelectsIt_OrExplainsWhatsMissing()
     {
         WindowsOnly.Skip();
