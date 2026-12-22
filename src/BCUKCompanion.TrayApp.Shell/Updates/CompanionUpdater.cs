@@ -219,7 +219,21 @@ internal sealed class CompanionUpdater
             return;
         }
 
+        SpendRetry(update.Version.ToString(3));
         ui.Shutdown();
+    }
+
+    /// <summary>
+    /// Uses up the extra unpack attempt once an update reaches the swap script, so a script that
+    /// can't save its result doesn't leave the version free to install unattended again.
+    /// </summary>
+    /// <param name="version">The version handed to the script, e.g. <c>1.2.0</c>.</param>
+    private void SpendRetry(string version)
+    {
+        if (attempts.Read() is { UnpackFailures: 1 } attempt && attempt.Version == version)
+        {
+            attempts.Write(attempt with { UnpackFailures = 0 });
+        }
     }
 
     /// <summary>

@@ -148,6 +148,18 @@ public sealed class CompanionUpdaterTests : IDisposable
         Assert.Single(installs);
     }
 
+    [Fact]
+    public async Task AHandOffToTheSwapScript_UsesUpTheExtraUnpackAttempt()
+    {
+        RecordAttempt("""{"version":"1.1.0","outcome":"prepareFailed","reported":true,"unpackFailures":1}""");
+
+        // The script never saves a result, so the second launch sees only what the app left.
+        await CreateUpdater(new GatedHandler(HttpStatusCode.OK, ReleaseJson("v1.1.0"))).RunAsync(interactive: false);
+        await CreateUpdater(new GatedHandler(HttpStatusCode.OK, ReleaseJson("v1.1.0"))).RunAsync(interactive: false);
+
+        Assert.Single(installs);
+    }
+
     // A failed copy says something about the install itself, so only a failed preparation is forgotten.
     [Theory]
     [InlineData("prepareFailed", 2)]
