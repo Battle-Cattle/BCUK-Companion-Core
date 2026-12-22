@@ -112,15 +112,19 @@ internal sealed class MappingNameSuggestions
             rewards);
     }
 
-    /// <summary>The titles of reward mappings whose id and title match none of <paramref name="rewards"/>.</summary>
+    /// <summary>The titles of reward mappings that redeeming none of <paramref name="rewards"/> would run.</summary>
     /// <param name="rewards">Every reward the bot has.</param>
     /// <returns>The unmatched mappings' titles, in mapping order.</returns>
-    private List<string> UnmatchedRewardTitles(IReadOnlyList<Reward> rewards) =>
-        _editor.Mappings
-            .Where(m => m.TriggerKind == EventActionTriggerKind.Reward && !rewards.Any(r =>
-                r.Id == m.RewardId || string.Equals(r.Title, m.RewardTitle, StringComparison.OrdinalIgnoreCase)))
+    private List<string> UnmatchedRewardTitles(IReadOnlyList<Reward> rewards)
+    {
+        var selected = rewards
+            .SelectMany(r => EventActionDispatcher.SelectMappings(_editor.Mappings, r.Title, EventActionTriggerKind.Reward, r.Id))
+            .ToHashSet<EventActionMapping>(ReferenceEqualityComparer.Instance);
+        return _editor.Mappings
+            .Where(m => m.TriggerKind == EventActionTriggerKind.Reward && !selected.Contains(m))
             .Select(m => m.RewardTitle)
             .ToList();
+    }
 
     /// <summary>Keeps the ids of <paramref name="rewards"/> for <see cref="LiveRewardIds"/>.</summary>
     /// <param name="client">The client that fetched them.</param>
@@ -207,7 +211,7 @@ internal sealed class MappingNameSuggestions
             RememberRewardIds(client, names.Rewards);
             if (UnmatchedRewardTitles(names.Rewards) is { Count: > 0 } unmatched)
             {
-                notice = $"No live reward matches these mappings (renamed or deleted?): {string.Join(", ", unmatched)}\n{notice}";
+                notice = $"No live reward runs these mappings (renamed or deleted?): {string.Join(", ", unmatched)}\n{notice}";
             }
         }
 

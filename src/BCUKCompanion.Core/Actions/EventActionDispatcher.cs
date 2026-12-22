@@ -85,23 +85,35 @@ public sealed class EventActionDispatcher(
     public Task<EventDispatchResult> DispatchAsync(EventActionMapping mapping, CancellationToken cancellationToken = default)
         => Bind(mapping.RewardTitle, mapping.Actions, null).RunAsync(cancellationToken);
 
-    /// <summary>The actions of the mappings that match: by reward id (plus same-name mappings with no id) when a mapping holds it, else by name.</summary>
+    /// <summary>
+    /// The mappings an event selects (see <see cref="Prepare"/>): those holding
+    /// <paramref name="rewardId"/> plus same-name ones with no id, or, when none holds it, every
+    /// mapping with the name.
+    /// </summary>
+    /// <param name="mappings">The configured mappings.</param>
+    /// <param name="name">The reward title or command name, matched case-insensitively.</param>
+    /// <param name="kind">Which kind of mapping to match.</param>
+    /// <param name="rewardId">The reward id to match first; null or empty to match by name only.</param>
+    /// <returns>The selected mappings, in their configured order.</returns>
+    public static IReadOnlyList<EventActionMapping> SelectMappings(
+        IEnumerable<EventActionMapping> mappings, string name, EventActionTriggerKind kind, string? rewardId)
+    {
+        var candidates = mappings.Where(m => m.TriggerKind == kind).ToList();
+
+        bool HasName(EventActionMapping m) => string.Equals(m.RewardTitle, name, StringComparison.OrdinalIgnoreCase);
+        var idKnown = !string.IsNullOrEmpty(rewardId) && candidates.Any(m => m.RewardId == rewardId);
+        return candidates.Where(idKnown
+            ? m => m.RewardId == rewardId || (m.RewardId is null && HasName(m))
+            : HasName).ToList();
+    }
+
+    /// <summary>The actions of the mappings that match (see <see cref="SelectMappings"/>).</summary>
     /// <param name="name">The reward title or command name, matched case-insensitively.</param>
     /// <param name="kind">Which kind of mapping to match.</param>
     /// <param name="rewardId">The reward id to match first; null or empty to match by name only.</param>
     /// <returns>The matching mappings' actions, in order.</returns>
     private List<IEventAction> Match(string name, EventActionTriggerKind kind, string? rewardId)
-    {
-        var candidates = mappingsProvider().Where(m => m.TriggerKind == kind).ToList();
-
-        bool HasName(EventActionMapping m) => string.Equals(m.RewardTitle, name, StringComparison.OrdinalIgnoreCase);
-        var idKnown = !string.IsNullOrEmpty(rewardId) && candidates.Any(m => m.RewardId == rewardId);
-        var matches = candidates.Where(idKnown
-            ? m => m.RewardId == rewardId || (m.RewardId is null && HasName(m))
-            : HasName);
-
-        return matches.SelectMany(m => m.Actions).ToList();
-    }
+        => SelectMappings(mappingsProvider(), name, kind, rewardId).SelectMany(m => m.Actions).ToList();
 
     /// <summary>Pairs <paramref name="actions"/> with the context they run in.</summary>
     /// <param name="name">The name the results are reported under.</param>

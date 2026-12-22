@@ -209,7 +209,20 @@ public sealed class MappingNameSuggestionsTests : IDisposable
         await Refresh(suggestions)!;
 
         // "Lights" matches by title, "Old name" by id and "Paused" is only switched off.
-        Assert.StartsWith("No live reward matches these mappings (renamed or deleted?): Alpha\n", notices[^1]);
+        Assert.StartsWith("No live reward runs these mappings (renamed or deleted?): Alpha\n", notices[^1]);
+    }
+
+    [Fact]
+    public async Task Rewards_NameAMappingWhoseTitleIsTakenByAnotherMappingsReward()
+    {
+        editor.Mappings.Add(new EventActionMapping("Old name", []) { RewardId = "1" });
+        editor.Mappings.Add(new EventActionMapping("zebra", []) { RewardId = "deleted" });
+        var suggestions = new MappingNameSuggestions(editor, () => Client(Answering()));
+
+        await Refresh(suggestions)!;
+
+        // Redeeming "zebra" (id 1) runs the mapping holding its id, never the one with its title.
+        Assert.StartsWith("No live reward runs these mappings (renamed or deleted?): Alpha, zebra\n", notices[^1]);
     }
 
     [Fact]
