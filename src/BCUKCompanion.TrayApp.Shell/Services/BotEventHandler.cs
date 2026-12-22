@@ -17,9 +17,7 @@ internal sealed class BotEventHandler
     private readonly Action<string, string> _showBalloon;
     private readonly TimeProvider _timeProvider;
 
-    // Completes when the last event queued to run its actions in turn has finished (see InTurnAsync).
-    // Only read and replaced on the UI thread.
-    private Task _lastInTurn = Task.CompletedTask;
+    private readonly DeviceEventScheduler _scheduler = new();
 
     /// <summary>Creates the handler for a tray app with <paramref name="options"/>; balloons go through <paramref name="showBalloon"/>.</summary>
     /// <param name="options">The host app's handlers and action dispatcher.</param>
@@ -176,15 +174,14 @@ internal sealed class BotEventHandler
     /// Runs every bot event — redemption, activity or advanced command — through the same steps:
     /// the host's <see cref="CompanionTrayAppOptions.OnBotEvent"/> straight away, then its awaited
     /// <see cref="CompanionTrayAppOptions.OnBotEventAsync"/> and the event's mapped actions. Unless
-    /// <paramref name="queued"/> is false or the host set
-    /// <see cref="CompanionTrayAppOptions.RunEventActionsConcurrently"/>, those wait their turn behind
-    /// earlier events', and an event whose <paramref name="expiry"/> says the bot stopped waiting
-    /// for it meanwhile is skipped. Returns the acknowledgement an advanced command or a
+    /// <paramref name="queued"/> is false, those wait while an earlier event uses a device this
+    /// one's actions declare, and an event whose <paramref name="expiry"/> says the bot stopped
+    /// waiting for it meanwhile is skipped. Returns the acknowledgement an advanced command or a
     /// confirmation-required redemption should send; the other events ignore it.
     /// </summary>
     /// <param name="botEvent">The event to hand to the host and the dispatcher.</param>
     /// <param name="expiry">Tracks whether the bot still waits for an acknowledgement-required event; null for one that needs none.</param>
-    /// <param name="queued">False to run the handlers at once rather than in turn with other events'.</param>
+    /// <param name="queued">False to run the handlers at once without waiting for any device.</param>
     /// <returns>A task that completes with whether the event was handled successfully, and the error to report when it wasn't; it never faults.</returns>
     private Task<(bool Ok, string? Error)> HandleBotEventAsync(BotEventArgs botEvent, AckExpiry? expiry = null, bool queued = true)
     {
@@ -197,9 +194,42 @@ internal sealed class BotEventHandler
             // Host-supplied callback — don't let it take down the shared tray process.
         }
 
-        return !queued || _options.RunEventActionsConcurrently
-            ? RunHandlersAsync(botEvent)
-            : InTurnAsync(() => expiry is { Expired: true } ? SkipExpired(botEvent) : RunHandlersAsync(botEvent));
+        if (!queued)
+        {
+            return RunHandlersAsync(botEvent, PrepareActionsAsync(botEvent));
+        }
+
+        Task<PreparedEventDispatch?> preparing = Task.FromResult<PreparedEventDispatch?>(null);
+        return _scheduler.RunAsync(
+            () => DevicesOfAsync(preparing = PrepareActionsAsync(botEvent)),
+            expiry,
+            () => RunHandlersAsync(botEvent, preparing),
+            () => SkipExpired(botEvent));
+    }
+
+    /// <summary>Builds the host's dispatcher and resolves the event's mapped actions with it.</summary>
+    /// <param name="botEvent">The event whose actions to resolve.</param>
+    /// <returns>A task that completes with the actions, or null when there's no dispatcher or mappings don't apply to the event; it faults if the host's factory or the dispatcher does.</returns>
+    private Task<PreparedEventDispatch?> PrepareActionsAsync(BotEventArgs botEvent) =>
+        // Off the UI thread: building the dispatcher typically loads the saved config.
+        _options.CreateEventActionDispatcher is { } createDispatcher
+            ? Task.Run(() => createDispatcher().Prepare(botEvent))
+            : Task.FromResult<PreparedEventDispatch?>(null);
+
+    /// <summary>The devices the prepared actions use.</summary>
+    /// <param name="preparing">Resolves the event's actions.</param>
+    /// <returns>A task that completes with the device keys, empty when the actions couldn't be resolved; it never faults.</returns>
+    private static async Task<IReadOnlySet<string>> DevicesOfAsync(Task<PreparedEventDispatch?> preparing)
+    {
+        try
+        {
+            return (await preparing.ConfigureAwait(true))?.Devices ?? new HashSet<string>();
+        }
+        catch (Exception)
+        {
+            // RunHandlersAsync awaits the same task and reports the failure.
+            return new HashSet<string>();
+        }
     }
 
     /// <summary>Reports an event skipped because the bot stopped waiting for it while it was queued.</summary>
@@ -216,35 +246,14 @@ internal sealed class BotEventHandler
     }
 
     /// <summary>
-    /// Runs <paramref name="work"/> once every event queued before it has finished, so events'
-    /// actions run one at a time in the order the events arrived. Called on the UI thread.
-    /// </summary>
-    /// <param name="work">Runs the event's handlers; it never faults.</param>
-    /// <returns>A task that completes with <paramref name="work"/>'s result once it has run.</returns>
-    private async Task<(bool Ok, string? Error)> InTurnAsync(Func<Task<(bool Ok, string? Error)>> work)
-    {
-        Task previous = _lastInTurn;
-        var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        _lastInTurn = finished.Task;
-        try
-        {
-            await previous.ConfigureAwait(true);
-            return await work().ConfigureAwait(true);
-        }
-        finally
-        {
-            finished.SetResult();
-        }
-    }
-
-    /// <summary>
     /// Runs the host's <see cref="CompanionTrayAppOptions.OnBotEventAsync"/>, then (when the host
     /// set <see cref="CompanionTrayAppOptions.CreateEventActionDispatcher"/>) the event's mapped
     /// actions, with a balloon for any that fail, and combines their results into one acknowledgement.
     /// </summary>
-    /// <param name="botEvent">The event to hand to the host and the dispatcher.</param>
+    /// <param name="botEvent">The event to hand to the host.</param>
+    /// <param name="preparing">Resolves the event's mapped actions.</param>
     /// <returns>A task that completes with whether the event was handled successfully, and the error to report when it wasn't; it never faults.</returns>
-    private async Task<(bool Ok, string? Error)> RunHandlersAsync(BotEventArgs botEvent)
+    private async Task<(bool Ok, string? Error)> RunHandlersAsync(BotEventArgs botEvent, Task<PreparedEventDispatch?> preparing)
     {
         EventDispatchResult? hostResult = null;
         string? hostError = null;
@@ -260,7 +269,7 @@ internal sealed class BotEventHandler
             }
         }
 
-        if (_options.CreateEventActionDispatcher is not { } createDispatcher)
+        if (_options.CreateEventActionDispatcher is null)
         {
             return hostError is null ? AdvancedCommandAck.FromDispatchResult(hostResult) : (false, hostError);
         }
@@ -269,9 +278,10 @@ internal sealed class BotEventHandler
         bool actionsMapped = false;
         try
         {
-            // Off the UI thread: building the dispatcher typically loads the saved config, and
-            // the actions themselves do network/BLE I/O (and Delay actions wait).
-            EventDispatchResult? result = await Task.Run(() => createDispatcher().DispatchAsync(botEvent)).ConfigureAwait(true);
+            PreparedEventDispatch? prepared = await preparing.ConfigureAwait(true);
+
+            // Off the UI thread: the actions do network/BLE I/O (and Delay actions wait).
+            EventDispatchResult? result = prepared is null ? null : await Task.Run(() => prepared.RunAsync()).ConfigureAwait(true);
             actionsMapped = result is { ActionResults.Count: > 0 };
             actionsAck = AdvancedCommandAck.FromDispatchResult(result);
             ReportFailedActions(result);

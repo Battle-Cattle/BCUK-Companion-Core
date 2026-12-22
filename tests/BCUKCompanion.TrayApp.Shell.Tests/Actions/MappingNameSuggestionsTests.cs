@@ -185,4 +185,29 @@ public sealed class MappingNameSuggestionsTests : IDisposable
         Assert.Empty(live);
         Assert.DoesNotContain(notices, n => n.StartsWith("Paused"));
     }
+
+    [Fact]
+    public async Task Rewards_RememberEveryRewardsIdByTitle()
+    {
+        var suggestions = new MappingNameSuggestions(editor, () => Client(Answering()));
+        Assert.Null(suggestions.LiveRewardIds);
+
+        await Refresh(suggestions)!;
+
+        Assert.Equal("3", suggestions.LiveRewardIds!["LIGHTS"]);
+        Assert.Equal("2", suggestions.LiveRewardIds["Paused"]);
+    }
+
+    [Fact]
+    public async Task Rewards_NameTheMappingsNoLiveRewardMatches()
+    {
+        editor.Mappings.Add(new EventActionMapping("Old name", []) { RewardId = "1" });
+        editor.Mappings.Add(new EventActionMapping("Paused", []));
+        var suggestions = new MappingNameSuggestions(editor, () => Client(Answering()));
+
+        await Refresh(suggestions)!;
+
+        // "Lights" matches by title, "Old name" by id and "Paused" is only switched off.
+        Assert.StartsWith("No live reward matches these mappings (renamed or deleted?): Alpha\n", notices[^1]);
+    }
 }

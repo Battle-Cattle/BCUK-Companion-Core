@@ -115,15 +115,20 @@ CompanionTrayApplication.Run(new CompanionTrayAppOptions
   the event's actions, and the shell acknowledges advanced commands from it:
   anything but every mapped action succeeding (including no mapping, or
   leaving both unset) refunds the viewer.
-- Redemptions and advanced commands are handled one at a time, in the order
-  they arrive: an event's `OnBotEventAsync` and mapped actions wait until the
-  previous one's have finished, so two mappings can't interleave (balloons and
-  `OnBotEvent` still fire as each event arrives). A Delay action holds up the
-  events queued behind it, and a queued event the bot stops waiting for is
-  skipped. Activity events (follows, subs, raids...) aren't queued: their
-  `OnBotEventAsync` runs at once and can overlap a redemption's. Set
-  `RunEventActionsConcurrently = true` to run each redemption's and command's
-  actions as soon as it arrives instead.
+- Redemptions' and advanced commands' actions run as soon as they arrive,
+  except that events using the same device run one at a time, in arrival
+  order, so two mappings can't interleave on it (balloons and `OnBotEvent`
+  still fire as each event arrives). An action declares the devices it uses by
+  implementing `IDeviceEventAction`; one that declares none never waits and
+  never makes another event wait. An event holds its devices until all its
+  actions, Delay actions included, have finished, and one waiting for a device
+  is skipped if the bot stops waiting for it. **Upgrading from Shell 0.20:**
+  `RunEventActionsConcurrently` is gone, and nothing is serialized until your
+  actions declare their devices.
+- A reward mapping made by picking a live reward stores its Twitch reward id
+  (`EventActionMapping.RewardId`), so it keeps working when the reward is
+  renamed. Mappings without one match by title, and the mappings window names
+  any that no live reward matches.
 - `EventActionMapping.TriggerKind` decides whether a mapping matches a
   reward title (`Reward`, the default — configs saved before this field
   existed load as rewards) or an advanced command name (`Command`); the

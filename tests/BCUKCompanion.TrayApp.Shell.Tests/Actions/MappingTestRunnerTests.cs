@@ -58,4 +58,16 @@ public sealed class MappingTestRunnerTests
         Assert.Equal("Test failed: No devices", outcome.Status);
         Assert.Null(outcome.Report);
     }
+
+    [Fact]
+    public async Task ACancelledRun_StopsAndSaysSo()
+    {
+        var mapping = new EventActionMapping("Lights", [new DelayAction { DelaySeconds = 3600 }]);
+        using var cancellation = new CancellationTokenSource();
+
+        Task<MappingTestOutcome> run = Runner(mapping).RunAsync(mapping, cancellation.Token);
+        cancellation.Cancel();
+
+        Assert.Equal(new MappingTestOutcome("Test cancelled."), await run.WaitAsync(TimeSpan.FromSeconds(5)));
+    }
 }

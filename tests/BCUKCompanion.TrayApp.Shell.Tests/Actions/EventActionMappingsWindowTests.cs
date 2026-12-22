@@ -269,6 +269,25 @@ public sealed class EventActionMappingsWindowTests : IDisposable
     }
 
     [SkippableFact]
+    public void Test_RunsOneAtATime_AndClosingTheWindowCancelsIt()
+    {
+        WindowsOnly.Skip();
+        WpfTest.Run(async () =>
+        {
+            var window = new TestWindow(store, Config(Mapping("Hydrate", new DelayAction { DelaySeconds = 3600 })));
+            window.Select(0);
+            window.Click("Test");
+
+            window.Click("Test");
+            Assert.False(WpfTest.All<Button>(window).Single(b => Equals(b.Content, "Test")).IsEnabled);
+
+            window.Close();
+            await WpfTest.WaitUntil(() => window.Status == "Test cancelled.");
+            Assert.Empty(window.Results);
+        });
+    }
+
+    [SkippableFact]
     public void Save_WritesTheMappings_OrSaysWhyItCouldnt()
     {
         WindowsOnly.Skip();

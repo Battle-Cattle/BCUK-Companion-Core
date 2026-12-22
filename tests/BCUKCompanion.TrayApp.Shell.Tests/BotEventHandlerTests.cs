@@ -86,8 +86,10 @@ public sealed class BotEventHandlerTests : IDisposable
     }
 
     /// <summary>An action whose every run waits until the test releases it, signalling when each run starts.</summary>
-    private sealed class GatedAction : IEventAction
+    private sealed class GatedAction(params string[] devices) : IDeviceEventAction
     {
+        public IReadOnlyCollection<string> GetDeviceKeys(IEventActionContext context) => devices;
+
         public SemaphoreSlim Started { get; } = new(0);
 
         public ConcurrentQueue<TaskCompletionSource> Runs { get; } = new();
@@ -117,7 +119,7 @@ public sealed class BotEventHandlerTests : IDisposable
     [Fact]
     public async Task OverlappingEvents_RunTheirActionsOneAtATimeInArrivalOrder()
     {
-        var gated = new GatedAction();
+        var gated = new GatedAction("lamp");
         BotEventHandler handler = CreateHandler(new CompanionTrayAppOptions
         {
             CreateEventActionDispatcher = Dispatching("Lights", EventActionTriggerKind.Reward, gated),
@@ -148,7 +150,7 @@ public sealed class BotEventHandlerTests : IDisposable
     [Fact]
     public async Task AnActivity_DoesNotWaitBehindAnotherEventsActions()
     {
-        var gated = new GatedAction();
+        var gated = new GatedAction("lamp");
         var hostSaw = new ConcurrentQueue<string>();
         BotEventHandler handler = CreateHandler(new CompanionTrayAppOptions
         {
@@ -186,7 +188,7 @@ public sealed class BotEventHandlerTests : IDisposable
     [Fact]
     public async Task AQueuedEventTheBotStopsWaitingFor_IsSkippedAndAcknowledgedAsFailed()
     {
-        var gated = new GatedAction();
+        var gated = new GatedAction("lamp");
         BotEventHandler handler = CreateHandler(new CompanionTrayAppOptions
         {
             CreateEventActionDispatcher = Dispatching("Lights", EventActionTriggerKind.Reward, gated),
@@ -211,11 +213,8 @@ public sealed class BotEventHandlerTests : IDisposable
     [Fact]
     public async Task AQueuedCommandTheBotStopsWaitingFor_IsSkippedAndAcknowledgedAsFailed()
     {
-        var gated = new GatedAction();
-        BotEventHandler handler = CreateHandler(new CompanionTrayAppOptions
-        {
-            CreateEventActionDispatcher = Dispatching("Lights", EventActionTriggerKind.Reward, gated),
-        });
+        var gated = new GatedAction("lamp");
+        BotEventHandler handler = HandlerFor(gated, gated);
         handler.OnRedemption(client, Redemption(ackRequired: false));
         Assert.True(await gated.Started.WaitAsync(TimeSpan.FromSeconds(5)));
 
@@ -236,7 +235,7 @@ public sealed class BotEventHandlerTests : IDisposable
     {
         var failing = new RecordingHttpHandler(System.Net.HttpStatusCode.ServiceUnavailable, "{}");
         using var unreachable = new CompanionClient(new Uri("https://bot.example.com"), new MemoryTokenStore("token"), new HttpClient(failing));
-        var gated = new GatedAction();
+        var gated = new GatedAction("lamp");
         BotEventHandler handler = CreateHandler(new CompanionTrayAppOptions
         {
             CreateEventActionDispatcher = Dispatching("Lights", EventActionTriggerKind.Reward, gated),
@@ -253,24 +252,93 @@ public sealed class BotEventHandlerTests : IDisposable
         Assert.Contains(balloons, b => b.Title == "Skipped Lights");
     }
 
-    [Fact]
-    public async Task OverlappingEvents_RunAtOnceWhenTheHostOptsOut()
+    /// <summary>A handler whose redemption ("Lights") and command ("Hydrate") run the given actions.</summary>
+    private BotEventHandler HandlerFor(IEventAction redemption, IEventAction command) => CreateHandler(new CompanionTrayAppOptions
     {
-        var gated = new GatedAction();
+        CreateEventActionDispatcher = () => new EventActionDispatcher(
+            () =>
+            [
+                new EventActionMapping("Lights", [redemption]),
+                new EventActionMapping("Hydrate", [command], EventActionTriggerKind.Command),
+            ],
+            () => new EmptyContext()),
+    });
+
+    private static Task<bool> Starts(GatedAction action) => action.Started.WaitAsync(TimeSpan.FromSeconds(5));
+
+    [Theory]
+    [InlineData("strip")] // another device
+    [InlineData(null)] // no device
+    public async Task EventsSharingNoDevice_RunAtOnce(string? commandDevice)
+    {
+        var redemption = new GatedAction("lamp");
+        var command = new GatedAction(commandDevice is null ? [] : [commandDevice]);
+        BotEventHandler handler = HandlerFor(redemption, command);
+
+        handler.OnRedemption(client, Redemption(ackRequired: false));
+        Assert.True(await Starts(redemption));
+        handler.OnAdvancedCommand(client, Command(ackRequired: false));
+        Assert.True(await Starts(command));
+
+        redemption.FinishOldest();
+        command.FinishOldest();
+        await DrainAsync();
+    }
+
+    [Fact]
+    public async Task ADeviceFreeEvent_RunsWhileAnotherWaitsForADevice()
+    {
+        var redemption = new GatedAction("lamp");
+        var free = new GatedAction();
+        BotEventHandler handler = HandlerFor(redemption, free);
+
+        handler.OnRedemption(client, Redemption(ackRequired: false));
+        Assert.True(await Starts(redemption));
+        handler.OnRedemption(client, Redemption(ackRequired: false));
+        handler.OnAdvancedCommand(client, Command(ackRequired: false));
+
+        Assert.True(await Starts(free));
+        free.FinishOldest();
+        redemption.FinishOldest();
+        Assert.True(await Starts(redemption));
+        redemption.FinishOldest();
+        await DrainAsync();
+    }
+
+    [Fact]
+    public async Task AnExpiredWaitingEvent_IsSkippedAtOnceAndLeavesTheQueues()
+    {
+        var lamp = new GatedAction("lamp");
+        var both = new GatedAction("lamp", "strip");
+        var strip = new GatedAction("strip");
         BotEventHandler handler = CreateHandler(new CompanionTrayAppOptions
         {
-            CreateEventActionDispatcher = Dispatching("Lights", EventActionTriggerKind.Reward, gated),
-            RunEventActionsConcurrently = true,
+            CreateEventActionDispatcher = () => new EventActionDispatcher(
+                () =>
+                [
+                    new EventActionMapping("Lights", [lamp]),
+                    new EventActionMapping("Hydrate", [both], EventActionTriggerKind.Command),
+                    new EventActionMapping("Strip", [strip]),
+                ],
+                () => new EmptyContext()),
         });
-
         handler.OnRedemption(client, Redemption(ackRequired: false));
-        handler.OnRedemption(client, Redemption(ackRequired: false));
+        Assert.True(await Starts(lamp));
+        handler.OnAdvancedCommand(client, Command());
+        var stripOnly = Redemption(ackRequired: false);
+        stripOnly.RewardTitle = "Strip";
+        handler.OnRedemption(client, stripOnly);
+        Assert.False(await strip.Started.WaitAsync(TimeSpan.FromMilliseconds(200))); // Behind the command.
 
-        Assert.True(await gated.Started.WaitAsync(TimeSpan.FromSeconds(5)));
-        Assert.True(await gated.Started.WaitAsync(TimeSpan.FromSeconds(5)));
-        gated.FinishOldest();
-        gated.FinishOldest();
+        clock.Advance(TimeSpan.FromMinutes(3));
+
+        // The lamp is still busy: the skip doesn't wait for it, and frees the strip's queue.
+        Assert.True(await Starts(strip));
+        Assert.Empty(both.Runs);
+        lamp.FinishOldest();
+        strip.FinishOldest();
         await DrainAsync();
+        Assert.Contains(balloons, b => b.Title == "Skipped Hydrate");
     }
 
     [Fact]

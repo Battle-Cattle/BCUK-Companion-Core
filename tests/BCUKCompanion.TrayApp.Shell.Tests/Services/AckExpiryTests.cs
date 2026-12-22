@@ -71,4 +71,39 @@ public sealed class AckExpiryTests
         clock.Advance(AckExpiry.UnconfirmedLimit - TimeSpan.FromSeconds(40));
         Assert.True(expiry.Expired);
     }
+
+    [Fact]
+    public async Task ExpiresBefore_IsFalseWhenTheTurnComesFirst()
+    {
+        var expiry = new AckExpiry(new Microsoft.Extensions.Time.Testing.FakeTimeProvider());
+
+        Assert.False(await expiry.ExpiresBeforeAsync(Task.CompletedTask));
+    }
+
+    [Fact]
+    public async Task ExpiresBefore_IsTrueOnceThePingIsRejected()
+    {
+        var expiry = new AckExpiry(new Microsoft.Extensions.Time.Testing.FakeTimeProvider());
+        Task<bool> waiting = expiry.ExpiresBeforeAsync(new TaskCompletionSource().Task);
+
+        await expiry.Watch(_ => Task.FromResult(false))(CancellationToken.None);
+
+        Assert.True(await waiting.WaitAsync(TimeSpan.FromSeconds(5)));
+    }
+
+    [Fact]
+    public async Task ExpiresBefore_MovesOnWithEachConfirmedPing()
+    {
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
+        var expiry = new AckExpiry(clock);
+        Task<bool> waiting = expiry.ExpiresBeforeAsync(new TaskCompletionSource().Task);
+
+        clock.Advance(TimeSpan.FromSeconds(100));
+        await expiry.Watch(_ => Task.FromResult(true))(CancellationToken.None);
+        clock.Advance(TimeSpan.FromSeconds(100));
+        Assert.False(waiting.IsCompleted);
+        clock.Advance(TimeSpan.FromSeconds(60));
+
+        Assert.True(await waiting.WaitAsync(TimeSpan.FromSeconds(5)));
+    }
 }

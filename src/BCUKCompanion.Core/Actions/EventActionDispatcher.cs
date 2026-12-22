@@ -3,7 +3,7 @@ using BCUKCompanion.Core.Models;
 namespace BCUKCompanion.Core.Actions;
 
 /// <summary>
-/// Matches a redemption (by reward title) or advanced command (by command name) event to its configured actions and runs them in order, reporting a
+/// Matches a redemption (by reward id, else reward title) or advanced command (by command name) event to its configured actions and runs them in order, reporting a
 /// result per action. Core has no knowledge of what any individual <see cref="IEventAction"/>
 /// does — apps contribute their own kinds (see <see cref="EventActionTypeRegistry"/>) and supply
 /// whatever those kinds need via <see cref="IEventActionContext"/>.
@@ -15,22 +15,34 @@ public sealed class EventActionDispatcher(
     Func<IEventActionContext> contextProvider)
 {
     // Core contract values from BCUKCompanion.Core.Models.BotEventArgs, not arbitrary choices.
-    /// <summary>The event name of a channel-point redemption; its mappings match on the <c>rewardTitle</c> metadata.</summary>
+    /// <summary>The event name of a channel-point redemption; its mappings match on the <c>rewardId</c> metadata, else <c>rewardTitle</c>.</summary>
     public const string RedemptionEventName = "redemption.received";
     /// <summary>The event name of an advanced command; its mappings match on the <c>commandName</c> metadata.</summary>
     public const string CommandEventName = "command.triggered";
     private const string RewardTitleMetadataKey = "rewardTitle";
+    private const string RewardIdMetadataKey = "rewardId";
     private const string CommandNameMetadataKey = "commandName";
 
     /// <summary>
-    /// Runs the actions mapped to a redemption (by its <c>rewardTitle</c>) or an advanced command
-    /// (by its <c>commandName</c>). The event itself is available to the actions as
-    /// <c>context.GetService&lt;BotEventArgs&gt;()</c>.
+    /// Runs the actions mapped to a redemption or an advanced command (see <see cref="Prepare"/>).
+    /// The event itself is available to the actions as <c>context.GetService&lt;BotEventArgs&gt;()</c>.
     /// </summary>
-    /// <param name="botEvent">The event received from the bot; its <c>rewardTitle</c> or <c>commandName</c> metadata picks the mappings.</param>
-    /// <param name="cancellationToken">Passed to each action; an action that observes it stops the run by throwing, and that cancellation propagates. The dispatcher doesn't check it between actions.</param>
-    /// <returns>The per-action results, or null if the event isn't one mappings apply to.</returns>
+    /// <param name="botEvent">The event received from the bot.</param>
+    /// <param name="cancellationToken">Passed to each action and checked before each one; cancelling stops the run and propagates.</param>
+    /// <returns>A task whose result holds the per-action results, or null if the event isn't one mappings apply to.</returns>
     public async Task<EventDispatchResult?> DispatchAsync(BotEventArgs botEvent, CancellationToken cancellationToken = default)
+        => Prepare(botEvent) is { } prepared
+            ? await prepared.RunAsync(cancellationToken).ConfigureAwait(false)
+            : null;
+
+    /// <summary>
+    /// Resolves the actions a redemption or an advanced command will run, without running them. A
+    /// redemption matches the reward mappings holding its <c>rewardId</c>, or, when none does,
+    /// those whose title is its <c>rewardTitle</c>; a command matches by <c>commandName</c>.
+    /// </summary>
+    /// <param name="botEvent">The event received from the bot.</param>
+    /// <returns>The resolved actions and the devices they use, or null if the event isn't one mappings apply to.</returns>
+    public PreparedEventDispatch? Prepare(BotEventArgs botEvent)
     {
         var (kind, key) = botEvent.EventName switch
         {
@@ -43,12 +55,12 @@ public sealed class EventActionDispatcher(
             return null;
         }
 
-        return await DispatchAsync(name, kind, botEvent, cancellationToken).ConfigureAwait(false);
+        return Bind(name, Match(name, kind, botEvent), botEvent);
     }
 
     /// <summary>Runs the actions mapped to a reward title (e.g. a settings window's Test button).</summary>
     /// <param name="rewardTitle">The reward title to match, case-insensitively, against reward mappings.</param>
-    /// <param name="cancellationToken">Passed to each action; an action that observes it stops the run by throwing, and that cancellation propagates. The dispatcher doesn't check it between actions.</param>
+    /// <param name="cancellationToken">Passed to each action and checked before each one; cancelling stops the run and propagates.</param>
     /// <returns>A task whose result holds one result per action run; empty when nothing is mapped to the title.</returns>
     public Task<EventDispatchResult> DispatchAsync(string rewardTitle, CancellationToken cancellationToken = default)
         => DispatchAsync(rewardTitle, EventActionTriggerKind.Reward, null, cancellationToken);
@@ -56,62 +68,52 @@ public sealed class EventActionDispatcher(
     /// <summary>Runs the actions mapped to a reward title or command name.</summary>
     /// <param name="name">The reward title or command name, matched case-insensitively.</param>
     /// <param name="kind">Which kind of mapping to match.</param>
-    /// <param name="botEvent">The event being dispatched, exposed to actions; null for a test run.</param>
-    /// <param name="cancellationToken">Passed to each action; an action that observes it stops the run by throwing, and that cancellation propagates. The dispatcher doesn't check it between actions.</param>
+    /// <param name="botEvent">The event being dispatched, exposed to actions and matched by its <c>rewardId</c> first; null for a test run.</param>
+    /// <param name="cancellationToken">Passed to each action and checked before each one; cancelling stops the run and propagates.</param>
     /// <returns>A task whose result holds one result per action run, in order; empty when nothing matches.</returns>
-    public async Task<EventDispatchResult> DispatchAsync(
+    public Task<EventDispatchResult> DispatchAsync(
         string name, EventActionTriggerKind kind, BotEventArgs? botEvent = null, CancellationToken cancellationToken = default)
+        => Bind(name, Match(name, kind, botEvent), botEvent).RunAsync(cancellationToken);
+
+    /// <summary>Runs one mapping's actions, whatever else is mapped to the same name (e.g. a Test button on that mapping).</summary>
+    /// <param name="mapping">The mapping whose actions to run.</param>
+    /// <param name="cancellationToken">Passed to each action and checked before each one; cancelling stops the run and propagates.</param>
+    /// <returns>A task whose result holds one result per action run, in order.</returns>
+    public Task<EventDispatchResult> DispatchAsync(EventActionMapping mapping, CancellationToken cancellationToken = default)
+        => Bind(mapping.RewardTitle, mapping.Actions, null).RunAsync(cancellationToken);
+
+    /// <summary>The actions of the mappings that match: by the event's reward id when a mapping holds it, else by name.</summary>
+    /// <param name="name">The reward title or command name, matched case-insensitively.</param>
+    /// <param name="kind">Which kind of mapping to match.</param>
+    /// <param name="botEvent">The event whose <c>rewardId</c> to match; null to match by name only.</param>
+    /// <returns>The matching mappings' actions, in order.</returns>
+    private List<IEventAction> Match(string name, EventActionTriggerKind kind, BotEventArgs? botEvent)
     {
-        var mappings = mappingsProvider();
+        var candidates = mappingsProvider().Where(m => m.TriggerKind == kind).ToList();
+        string? rewardId = kind == EventActionTriggerKind.Reward ? botEvent?.Metadata.GetValueOrDefault(RewardIdMetadataKey) : null;
 
-        var actions = mappings
-            .Where(m => m.TriggerKind == kind && string.Equals(m.RewardTitle, name, StringComparison.OrdinalIgnoreCase))
-            .SelectMany(m => m.Actions)
-            .ToList();
+        var matches = string.IsNullOrEmpty(rewardId) ? [] : candidates.Where(m => m.RewardId == rewardId).ToList();
+        if (matches.Count == 0)
+        {
+            matches = candidates.Where(m => string.Equals(m.RewardTitle, name, StringComparison.OrdinalIgnoreCase)).ToList();
+        }
 
+        return matches.SelectMany(m => m.Actions).ToList();
+    }
+
+    /// <summary>Pairs <paramref name="actions"/> with the context they run in.</summary>
+    /// <param name="name">The name the results are reported under.</param>
+    /// <param name="actions">The actions to run.</param>
+    /// <param name="botEvent">The event to expose to the actions; null for a test run.</param>
+    /// <returns>The prepared dispatch; the context is only built when there are actions.</returns>
+    private PreparedEventDispatch Bind(string name, IReadOnlyList<IEventAction> actions, BotEventArgs? botEvent)
+    {
         if (actions.Count == 0)
         {
-            return new EventDispatchResult(name, []);
+            return new PreparedEventDispatch(name, actions, null);
         }
 
         var context = botEvent is null ? contextProvider() : new BotEventActionContext(botEvent, contextProvider());
-
-        // Sequential, not parallel: a Delay action only delays the actions queued after it.
-        var results = new List<EventActionResult>(actions.Count);
-        foreach (var action in actions)
-        {
-            results.Add(await ExecuteActionAsync(action, context, cancellationToken).ConfigureAwait(false));
-        }
-
-        return new EventDispatchResult(name, results);
-    }
-
-    /// <summary>Validates and runs one action, turning a validation failure or an exception into a failed result. Only the caller's own cancellation propagates.</summary>
-    /// <param name="action">The action to validate and run.</param>
-    /// <param name="context">The services the action can ask for.</param>
-    /// <param name="cancellationToken">The caller's cancellation; its cancellation is rethrown rather than reported as a failure.</param>
-    /// <returns>A task whose result says whether the action succeeded and, if not, why.</returns>
-    private static async Task<EventActionResult> ExecuteActionAsync(
-        IEventAction action, IEventActionContext context, CancellationToken cancellationToken)
-    {
-        try
-        {
-            var errors = action.Validate(context);
-            if (errors.Count > 0)
-            {
-                return new EventActionResult(action, false, string.Join("; ", errors));
-            }
-
-            var success = await action.ExecuteAsync(context, cancellationToken).ConfigureAwait(false);
-            return new EventActionResult(action, success, success ? null : "Action did not complete successfully.");
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            return new EventActionResult(action, false, ex.Message);
-        }
+        return new PreparedEventDispatch(name, actions, context);
     }
 }

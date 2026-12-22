@@ -37,23 +37,17 @@ public sealed class CompanionTrayAppOptions
     /// companion app only contributes its own action kinds (see <see cref="EventActionTypeRegistry"/>)
     /// and whatever context they need. Called once per event, on a background thread, so it can
     /// load the latest saved mappings and devices each time.
+    /// <para>
+    /// Redemptions' and advanced commands' actions run as soon as they arrive, except that events
+    /// whose actions use the same device run one at a time, in arrival order, so two mappings can't
+    /// interleave on it. Actions declare their devices by implementing
+    /// <see cref="IDeviceEventAction"/>; an action that declares none never waits and never makes
+    /// another event wait. An event holds its devices until all its actions, Delay actions
+    /// included, have finished, and its <see cref="OnBotEventAsync"/> waits with them. An event
+    /// waiting for a device keeps reporting progress, and is skipped if the bot stops waiting for it.
+    /// </para>
     /// </summary>
     public Func<EventActionDispatcher>? CreateEventActionDispatcher { get; init; }
-
-    /// <summary>
-    /// Whether redemptions' and advanced commands' actions may run at the same time. By default
-    /// (false) each redemption's or advanced command's <see cref="OnBotEventAsync"/> and mapped
-    /// actions wait until the previous one's have finished, so they're handled one at a time in the
-    /// order they arrived and two mappings can't interleave (e.g. one turning a light red and
-    /// another turning it blue). A Delay action holds up the events behind it. Balloons and
-    /// <see cref="OnBotEvent"/> still happen as each event arrives, and events that need
-    /// acknowledging keep reporting progress while they wait; one the bot stops waiting for is
-    /// skipped. Activity events (follows, subs, raids...) are never queued: their
-    /// <see cref="OnBotEventAsync"/> runs as soon as they arrive and can overlap a redemption's or
-    /// command's, so don't rely on this option to serialize state shared with activity handling.
-    /// Set true to run each redemption's and command's actions as soon as it arrives.
-    /// </summary>
-    public bool RunEventActionsConcurrently { get; init; }
 
     /// <summary>
     /// Invoked on the UI thread for every bot event (redemption, activity or advanced command),
