@@ -179,6 +179,47 @@ public sealed class UpdateInstallerTests : IDisposable
         }
     }
 
+    [SkippableFact]
+    public async Task PrepareAndLaunchAsync_ReportsTheFailureWhenTheWorkFolderCannotBeDeleted()
+    {
+        WindowsOnly.Skip(); // Only Windows refuses to delete a folder holding an open file.
+        FileStream? held = null;
+        string dataFolderName = $"bcuk-update-installer-{Guid.NewGuid():N}";
+        string workRoot = Path.Combine(Path.GetTempPath(), $"{dataFolderName}.Update");
+        string exeName = Path.GetFileName(Environment.ProcessPath) ?? throw new InvalidOperationException("The test host has no process path.");
+        byte[] archive = File.ReadAllBytes(CreateZip((exeName, "new")));
+        var checker = new GitHubReleaseUpdateChecker(
+            "Battle-Cattle", "App", new AppVersion(new Version(1, 0, 0), false),
+            new HttpClient(new DownloadHandler(archive, Convert.ToHexString(SHA256.HashData(archive)))));
+        var update = new AvailableUpdate(
+            new Version(1, 1, 0), "v1.1.0", new Uri("https://example.test/update.zip"),
+            new Uri("https://example.test/release"), new Uri("https://example.test/update.zip.sha256"));
+        var installer = new UpdateInstaller(checker, dataFolderName, "result.json", () => false)
+        {
+            StartProcess = info =>
+            {
+                string script = info.ArgumentList[info.ArgumentList.IndexOf("-File") + 1];
+                held = new FileStream(script, FileMode.Open, FileAccess.Read, FileShare.None);
+                throw new InvalidOperationException("PowerShell is blocked.");
+            },
+        };
+
+        try
+        {
+            await Assert.ThrowsAsync<InvalidOperationException>(() => installer.PrepareAndLaunchAsync(update));
+
+            Assert.Single(Directory.GetFileSystemEntries(workRoot));
+        }
+        finally
+        {
+            held?.Dispose();
+            if (Directory.Exists(workRoot))
+            {
+                Directory.Delete(workRoot, recursive: true);
+            }
+        }
+    }
+
     [Fact]
     public void ToScriptArguments_PassesEachValueAsItsOwnArgument()
     {

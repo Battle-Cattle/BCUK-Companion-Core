@@ -375,13 +375,12 @@ public sealed class TrayAppControllerTests : IDisposable
         {
             using var controller = Controller();
             controller.Start(["--minimized"]);
-            Assert.True(controller.IsStartingQuietly);
+            Assert.True(controller.RelaunchesMinimized());
             controller.Client.SetManualToken("token");
 
-            // What an update installed from here on asks, to decide whether to relaunch quietly.
             controller.OnConnectionStateChanged(controller.Client.Events, CompanionConnectionState.Connected);
 
-            Assert.False(controller.IsStartingQuietly);
+            Assert.False(controller.RelaunchesMinimized());
         });
     }
 
