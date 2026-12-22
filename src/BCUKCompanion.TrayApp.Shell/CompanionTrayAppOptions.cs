@@ -46,8 +46,10 @@ public sealed class CompanionTrayAppOptions
     /// another event's devices. An event holds its devices until all its actions, Delay actions
     /// included, have finished, and its <see cref="OnBotEventAsync"/> waits with them. An event
     /// waiting for a device keeps reporting progress, and is skipped if the bot stops waiting for it.
-    /// The factory and its mappings are read when the event arrives, before
-    /// <see cref="OnBotEventAsync"/> runs, so that callback can't change what its event runs.
+    /// The factory and its mappings are read in the background from when the event arrives,
+    /// possibly while <see cref="OnBotEventAsync"/> is already running, so that callback mustn't
+    /// set them up or change the event's actions or their devices. Devices the callback uses
+    /// itself are never reserved.
     /// </para>
     /// </summary>
     public Func<EventActionDispatcher>? CreateEventActionDispatcher { get; init; }

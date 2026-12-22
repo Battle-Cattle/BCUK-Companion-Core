@@ -127,8 +127,11 @@ CompanionTrayApplication.Run(new CompanionTrayAppOptions
   actions declare their devices. Devices are only read from the actions of a
   `CreateEventActionDispatcher` mapping: an app that runs its own dispatch in
   `OnBotEventAsync` must switch to a dispatcher or serialize device use itself.
-  The dispatcher factory and mappings are read when an event arrives, before
-  `OnBotEventAsync` runs, so that callback can't change what its event runs.
+  Devices that callback uses itself are never reserved. The dispatcher factory
+  and mappings are read in the background from when an event arrives, possibly
+  while `OnBotEventAsync` is already running, so don't use that callback to set
+  them up, and don't change its event's actions or their devices from it: the
+  event runs the same action objects, not copies.
 - A reward mapping made by picking a live reward stores its Twitch reward id
   (`EventActionMapping.RewardId`), so it keeps working when the reward is
   renamed. A redemption runs the mappings holding its reward id, plus any
