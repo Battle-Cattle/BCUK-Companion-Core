@@ -3,6 +3,7 @@ using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using BCUKCompanion.Core.Updates;
+using BCUKCompanion.TrayApp.Services;
 
 namespace BCUKCompanion.TrayApp.Updates;
 
@@ -18,6 +19,9 @@ internal sealed class UpdateInstaller(GitHubReleaseUpdateChecker checker, string
 {
     /// <summary>Starts the swap script's process; tests replace it to check what would run.</summary>
     internal Action<ProcessStartInfo> StartProcess { get; init; } = startInfo => Process.Start(startInfo)?.Dispose();
+
+    /// <summary>The arguments this process was started with; tests replace it.</summary>
+    internal Func<IReadOnlyList<string>> CommandLine { get; init; } = Environment.GetCommandLineArgs;
 
     /// <summary>Downloads <paramref name="update"/> and starts the script that swaps it in, without a cancellation token (see the other overload).</summary>
     /// <param name="update">The release to download and install.</param>
@@ -64,7 +68,8 @@ internal sealed class UpdateInstaller(GitHubReleaseUpdateChecker checker, string
         };
         foreach (string arg in new[] { "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", scriptPath }
             .Concat(new ApplyUpdateRequest(
-                Environment.ProcessId, stagingDir, installDir, exePath, workDir, update.Version.ToString(3), resultFile).ToScriptArguments()))
+                Environment.ProcessId, stagingDir, installDir, exePath, workDir, update.Version.ToString(3), resultFile,
+                AutoStartService.WasStartedMinimized(CommandLine())).ToScriptArguments()))
         {
             startInfo.ArgumentList.Add(arg);
         }
@@ -107,6 +112,7 @@ internal sealed class UpdateInstaller(GitHubReleaseUpdateChecker checker, string
             [string]$WorkDir,
             [string]$Version = '',
             [string]$ResultFile = '',
+            [switch]$Minimized,
             [int]$WaitSeconds = 60
         )
         $ErrorActionPreference = 'Stop'
@@ -171,7 +177,9 @@ internal sealed class UpdateInstaller(GitHubReleaseUpdateChecker checker, string
 
         # The work folder (and this log) is kept when the app can't be started again.
         try {
-            Start-Process -FilePath $Exe -WorkingDirectory $Target
+            $relaunch = @{ FilePath = $Exe; WorkingDirectory = $Target }
+            if ($Minimized) { $relaunch.ArgumentList = '--minimized' }
+            Start-Process @relaunch
         } catch {
             Write-Log 'relaunch-failed.log' $_
             exit 1
