@@ -22,7 +22,8 @@ internal sealed class BotEventHandler
     /// <summary>
     /// How long resolving an event's actions and devices may take before the event is failed, so one stuck
     /// lookup can't hold up every later device event. Longer than the bot's 3-minute acknowledgement timeout:
-    /// an event it waits for expires first, leaving this for events that need no acknowledgement.
+    /// an event it has stopped waiting for is expired before then. One it is still waiting for after this long is
+    /// failed too, and so refunded.
     /// </summary>
     internal static readonly TimeSpan LookupLimit = TimeSpan.FromMinutes(5);
 
