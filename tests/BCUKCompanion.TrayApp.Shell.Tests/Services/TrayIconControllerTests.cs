@@ -128,6 +128,36 @@ public sealed class TrayIconControllerTests
     }
 
     [SkippableFact]
+    public void Icon_IsTheHostsOwnWithADotUntilConnected()
+    {
+        WindowsOnly.Skip();
+        WpfTest.Run(() =>
+        {
+            using var source = new System.Drawing.Bitmap(32, 32);
+            using (var graphics = System.Drawing.Graphics.FromImage(source))
+            {
+                graphics.Clear(System.Drawing.Color.Blue);
+            }
+
+            using var hostIcon = System.Drawing.Icon.FromHandle(source.GetHicon());
+            using var tray = new TrayIconController("Companion", icon: hostIcon);
+
+            // The centre of the lower right quarter, where the dot goes.
+            System.Drawing.Color Corner()
+            {
+                using var shown = tray.NotifyIcon.Icon!.ToBitmap();
+                return shown.GetPixel(shown.Width * 3 / 4, shown.Height * 3 / 4);
+            }
+
+            Assert.Equal(System.Drawing.Color.Red.ToArgb(), Corner().ToArgb());
+            tray.SetConnected(true);
+            Assert.Equal(System.Drawing.Color.Blue.ToArgb(), Corner().ToArgb());
+            tray.SetConnected(false);
+            Assert.Equal(System.Drawing.Color.Red.ToArgb(), Corner().ToArgb());
+        });
+    }
+
+    [SkippableFact]
     public void ShowBalloon_UsesTheTitleWhenThereIsNoText()
     {
         WindowsOnly.Skip();

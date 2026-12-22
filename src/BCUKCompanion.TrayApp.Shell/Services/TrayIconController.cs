@@ -18,6 +18,7 @@ internal sealed class TrayIconController : IDisposable
     private readonly NotifyIcon _notifyIcon;
     private readonly ToolStripItem _accountItem;
     private bool _isLoggedIn;
+    private readonly TrayIconImages _images;
 
     /// <summary>Raised when the user picks "Login…" while logged out.</summary>
     public event EventHandler? OpenLoginRequested;
@@ -29,10 +30,11 @@ internal sealed class TrayIconController : IDisposable
     /// <summary>Raised when a menu item's handler throws, with the item's label and the error.</summary>
     public event EventHandler<(string Label, Exception Error)>? MenuItemFailed;
 
-    /// <summary>Shows the tray icon with its context menu.</summary>
+    /// <summary>Shows the tray icon with its context menu, marked as disconnected until <see cref="SetConnected"/>.</summary>
     /// <param name="displayName">The icon's tooltip.</param>
     /// <param name="additionalMenuItems">The host app's own items, shown between the built-in ones and Exit.</param>
-    public TrayIconController(string displayName, IReadOnlyList<TrayMenuItem>? additionalMenuItems = null)
+    /// <param name="icon">The host app's icon, which is copied; null for the default.</param>
+    public TrayIconController(string displayName, IReadOnlyList<TrayMenuItem>? additionalMenuItems = null, System.Drawing.Icon? icon = null)
     {
         var menu = new ContextMenuStrip();
         _accountItem = AddItem(menu, LoginLabel, OnAccountClicked);
@@ -50,9 +52,10 @@ internal sealed class TrayIconController : IDisposable
         menu.Items.Add(new ToolStripSeparator());
         AddItem(menu, "Exit", () => ExitRequested?.Invoke(this, EventArgs.Empty));
 
+        _images = new TrayIconImages(icon ?? System.Drawing.SystemIcons.Application);
         _notifyIcon = new NotifyIcon
         {
-            Icon = System.Drawing.SystemIcons.Application,
+            Icon = _images.Disconnected,
             Text = displayName.Length <= 63 ? displayName : displayName[..63],
             ContextMenuStrip = menu,
             Visible = true,
@@ -60,6 +63,11 @@ internal sealed class TrayIconController : IDisposable
 
         _notifyIcon.DoubleClick += (_, _) => OnIconDoubleClicked();
     }
+
+    /// <summary>Shows the app's icon when connected, and the badged one otherwise.</summary>
+    /// <param name="isConnected">Whether the event stream is connected right now.</param>
+    public void SetConnected(bool isConnected) =>
+        _notifyIcon.Icon = isConnected ? _images.Connected : _images.Disconnected;
 
     /// <summary>The underlying tray icon, for tests to read its text, menu and balloon.</summary>
     internal NotifyIcon NotifyIcon => _notifyIcon;
@@ -146,5 +154,6 @@ internal sealed class TrayIconController : IDisposable
     {
         _notifyIcon.Visible = false;
         _notifyIcon.Dispose();
+        _images.Dispose();
     }
 }

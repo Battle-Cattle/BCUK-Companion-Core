@@ -49,6 +49,8 @@ internal sealed class TrayAppController : IDisposable
     private LoginWindow? _loginWindow;
     private SettingsWindow? _settingsWindow;
     private bool _isConnected;
+    // True from a sign-in start until the stream first connects: nothing opens a window by itself.
+    private bool _isStartingQuietly;
 
     /// <summary>Creates the controller; nothing starts until <see cref="Start"/>.</summary>
     /// <param name="options">The host app's identity, integrations and update settings.</param>
@@ -77,9 +79,14 @@ internal sealed class TrayAppController : IDisposable
     /// updater, then starts listening or shows the Login window. If another instance already
     /// holds the lock, says so and shuts the application down instead.
     /// </summary>
+    /// <param name="minimized">
+    /// Windows started the app at sign-in: instead of opening the Login window when there's no
+    /// usable login, say so in a balloon.
+    /// </param>
     /// <returns>True once started; false if another instance is already running.</returns>
-    public bool Start()
+    public bool Start(bool minimized = false)
     {
+        _isStartingQuietly = minimized;
         AppPaths.Configure(_options.DataFolderName);
         AutoStartService.Configure(_options.DataFolderName);
 
@@ -123,10 +130,24 @@ internal sealed class TrayAppController : IDisposable
         }
         else
         {
-            ShowLoginWindow();
+            AskForLogin($"You're not logged in. Right-click the {_options.DisplayName} tray icon to log in.");
         }
 
         return true;
+    }
+
+    /// <summary>Opens the Login window, or, while starting quietly with it closed, only shows <paramref name="balloonText"/>.</summary>
+    /// <param name="balloonText">Says why a login is needed; null when a balloon has already said so.</param>
+    private void AskForLogin(string? balloonText)
+    {
+        if (!_isStartingQuietly || _loginWindow is not null)
+        {
+            ShowLoginWindow();
+        }
+        else if (balloonText is not null)
+        {
+            _trayIcon.ShowBalloon(_options.DisplayName, balloonText);
+        }
     }
 
     /// <summary>Creates the tray icon with the host's menu items (and the updater's), wired to the windows and Exit.</summary>
@@ -140,7 +161,7 @@ internal sealed class TrayAppController : IDisposable
             menuItems.Add(updater.CreateMenuItem());
         }
 
-        var trayIcon = new TrayIconController(_options.DisplayName, menuItems);
+        var trayIcon = new TrayIconController(_options.DisplayName, menuItems, _options.TrayIcon);
         trayIcon.MenuItemFailed += (_, failure) =>
             trayIcon.ShowBalloon($"{failure.Label} failed", failure.Error.Message);
         trayIcon.OpenLoginRequested += (_, _) => ShowLoginWindow();
@@ -310,6 +331,7 @@ internal sealed class TrayAppController : IDisposable
     {
         _isConnected = false;
         _trayIcon.SetStatus(_options.DisplayName, CompanionConnectionState.Disconnected.ToString());
+        _trayIcon.SetConnected(false);
         _settingsWindow?.UpdateConnectionStatus(false);
     }
 
@@ -413,6 +435,8 @@ internal sealed class TrayAppController : IDisposable
 
             _isConnected = state == CompanionConnectionState.Connected;
             _trayIcon.SetStatus(_options.DisplayName, state.ToString());
+            _trayIcon.SetConnected(_isConnected);
+            _isStartingQuietly &= !_isConnected;
             _settingsWindow?.UpdateConnectionStatus(_isConnected);
 
             if (state == CompanionConnectionState.AuthenticationFailed)
@@ -433,9 +457,11 @@ internal sealed class TrayAppController : IDisposable
     {
         if (LoginCleanup.DiscardRejectedLogin(_companionClient, text => _trayIcon.ShowBalloon(_options.DisplayName, text)))
         {
-            // Still logged in if the rejected token couldn't be deleted.
+            // Still logged in if the rejected token couldn't be deleted, which has its own balloon.
             _trayIcon.SetLoggedIn(_companionClient.IsLoggedIn);
-            ShowLoginWindow();
+            AskForLogin(_companionClient.IsLoggedIn
+                ? null
+                : $"Your login is no longer valid. Right-click the {_options.DisplayName} tray icon to log in again.");
         }
     }
 
@@ -452,6 +478,7 @@ internal sealed class TrayAppController : IDisposable
     {
         _environment.Dispatcher.Invoke(() =>
         {
+            ResetConnectionStatus();
             _trayIcon.ShowBalloon(_options.DisplayName, "Lost connection to the event stream — reconnecting…");
             CompanionClient faulted = _companionClient;
             _ = _loopRestarter.RestartAfterFaultAsync(() => RestartListening(faulted), ex => ReportUnhandledError(ex));

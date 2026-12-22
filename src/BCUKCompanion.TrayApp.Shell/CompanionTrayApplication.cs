@@ -1,4 +1,5 @@
 using System.Windows;
+using BCUKCompanion.TrayApp.Services;
 
 namespace BCUKCompanion.TrayApp;
 
@@ -32,7 +33,7 @@ public sealed class CompanionTrayApplication : System.Windows.Application
     }
 
     /// <summary>Installs the last-resort error handlers, then starts the tray app (see <see cref="TrayAppController.Start"/>).</summary>
-    /// <param name="e">Startup event data, including the command-line arguments (passed on to the base class only).</param>
+    /// <param name="e">Startup event data, including the command-line arguments, which say whether Windows started the app at sign-in.</param>
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
@@ -46,7 +47,7 @@ public sealed class CompanionTrayApplication : System.Windows.Application
         DispatcherUnhandledException += (_, args) => args.Handled = _controller.ReportUnhandledError(args.Exception);
         System.Windows.Forms.Application.ThreadException += (_, args) => _controller.ReportUnhandledError(args.Exception);
 
-        _controller.Start();
+        _controller.Start(AutoStartService.WasStartedMinimized(e.Args));
     }
 
     /// <summary>Disconnects, removes the tray icon and releases the single-instance lock.</summary>

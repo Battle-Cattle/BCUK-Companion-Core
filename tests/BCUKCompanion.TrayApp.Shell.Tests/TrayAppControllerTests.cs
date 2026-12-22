@@ -199,6 +199,41 @@ public sealed class TrayAppControllerTests : IDisposable
     }
 
     [SkippableFact]
+    public void Start_AtSignInWhenLoggedOut_SaysSoInsteadOfOpeningTheLoginWindow()
+    {
+        WindowsOnly.Skip();
+        WpfTest.Run(() =>
+        {
+            using var controller = Controller();
+
+            Assert.True(controller.Start(minimized: true));
+
+            Assert.Null(controller.LoginWindow);
+            Assert.Equal("Test Companion: You're not logged in. Right-click the Test Companion tray icon to log in.", Balloon(controller));
+
+            Click(controller, "Login…");
+            Assert.NotNull(controller.LoginWindow);
+        });
+    }
+
+    [SkippableFact]
+    public void Start_AtSignInWithARejectedToken_DoesNotOpenTheLoginWindow()
+    {
+        WindowsOnly.Skip();
+        bot.Respond = _ => RouteHttpHandler.Json("{}", HttpStatusCode.Unauthorized);
+        SaveToken("token");
+        WpfTest.Run(async () =>
+        {
+            using var controller = Controller();
+            controller.Start(minimized: true);
+
+            await WpfTest.WaitUntil(() => Balloon(controller).Contains("no longer valid"));
+            Assert.Null(controller.LoginWindow);
+            Assert.False(controller.Client.IsLoggedIn);
+        });
+    }
+
+    [SkippableFact]
     public void ARejectedToken_IsDiscardedAndTheLoginWindowOpened()
     {
         WindowsOnly.Skip();

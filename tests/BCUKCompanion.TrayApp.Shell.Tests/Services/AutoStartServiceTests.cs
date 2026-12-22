@@ -8,6 +8,14 @@ namespace BCUKCompanion.TrayApp.Tests.Services;
 [Collection(SharedShellState.Name)]
 public sealed class AutoStartServiceTests
 {
+    [Theory]
+    [InlineData(true, "--minimized")]
+    [InlineData(true, "--other", "--MINIMIZED")]
+    [InlineData(false, "--other")]
+    [InlineData(false)]
+    public void WasStartedMinimized_LooksForTheRunEntrysArgument(bool expected, params string[] args) =>
+        Assert.Equal(expected, AutoStartService.WasStartedMinimized(args));
+
     [SkippableFact]
     public void SetEnabled_AddsAndRemovesTheRunEntry()
     {
