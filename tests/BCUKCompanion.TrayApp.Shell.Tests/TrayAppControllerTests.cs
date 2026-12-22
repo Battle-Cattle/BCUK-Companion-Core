@@ -368,6 +368,24 @@ public sealed class TrayAppControllerTests : IDisposable
     }
 
     [SkippableFact]
+    public void ASignInStart_StopsBeingQuietOnceConnected()
+    {
+        WindowsOnly.Skip();
+        WpfTest.Run(() =>
+        {
+            using var controller = Controller();
+            controller.Start(["--minimized"]);
+            Assert.True(controller.IsStartingQuietly);
+            controller.Client.SetManualToken("token");
+
+            // What an update installed from here on asks, to decide whether to relaunch quietly.
+            controller.OnConnectionStateChanged(controller.Client.Events, CompanionConnectionState.Connected);
+
+            Assert.False(controller.IsStartingQuietly);
+        });
+    }
+
+    [SkippableFact]
     public void ALoginDuringLogOut_KeepsItsConnectionStatus()
     {
         WindowsOnly.Skip();

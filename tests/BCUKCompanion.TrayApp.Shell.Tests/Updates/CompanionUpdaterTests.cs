@@ -103,6 +103,24 @@ public sealed class CompanionUpdaterTests : IDisposable
         Assert.Empty(ui.Balloons); // Already reported when it failed.
     }
 
+    public static TheoryData<Exception> TransientFailures => new()
+    {
+        new HttpRequestException("No network."),
+        new IOException("The connection dropped."),
+        new TaskCanceledException("Timed out."),
+    };
+
+    [Theory]
+    [MemberData(nameof(TransientFailures))]
+    public async Task ATransientInstallFailure_IsTriedAgainByTheNextLaunchCheck(Exception failure)
+    {
+        await CreateUpdater(new GatedHandler(HttpStatusCode.OK, ReleaseJson("v1.1.0")), installError: failure).RunAsync(interactive: false);
+
+        await CreateUpdater(new GatedHandler(HttpStatusCode.OK, ReleaseJson("v1.1.0"))).RunAsync(interactive: false);
+
+        Assert.Equal(2, installs.Count);
+    }
+
     [Fact]
     public async Task CheckOnLaunch_StillInstallsANewerVersionThanTheOneThatFailed()
     {

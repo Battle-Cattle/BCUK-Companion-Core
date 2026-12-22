@@ -179,6 +179,19 @@ public sealed class GitHubReleaseUpdateCheckerTests : IDisposable
     }
 
     [Fact]
+    public async Task DownloadAsync_ChecksumRequestFails_DeletesTheDownloadedZip()
+    {
+        // Only the zip is served, so asking for the checksum fails after the download finished.
+        var handler = new RoutingHandler(new() { ["/a.zip"] = "zip contents" });
+        var update = new AvailableUpdate(new Version(1, 1, 0), "v1.1.0",
+            new Uri("https://example.test/a.zip"), new Uri("https://example.test/"), new Uri("https://example.test/a.zip.sha256"));
+
+        await Assert.ThrowsAsync<KeyNotFoundException>(() => CreateChecker(handler).DownloadAsync(update, tempFile));
+
+        Assert.False(File.Exists(tempFile));
+    }
+
+    [Fact]
     public async Task DownloadAsync_NoChecksum_RefusesWithoutDownloading()
     {
         var handler = new FakeHttpMessageHandler(HttpStatusCode.OK, "zip contents");

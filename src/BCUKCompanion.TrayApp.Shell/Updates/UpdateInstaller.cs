@@ -15,13 +15,12 @@ namespace BCUKCompanion.TrayApp.Updates;
 /// <param name="checker">The release checker used to download the update package.</param>
 /// <param name="dataFolderName">The app's data folder name, used to name the temp folder the update is extracted into.</param>
 /// <param name="resultFile">Where the swap script records how it went, for the next launch to read (see <see cref="UpdateAttemptLog"/>).</param>
-internal sealed class UpdateInstaller(GitHubReleaseUpdateChecker checker, string dataFolderName, string resultFile)
+/// <param name="relaunchMinimized">Asked when the script is started: true to relaunch with <see cref="AutoStartService.MinimizedArgument"/>.</param>
+internal sealed class UpdateInstaller(
+    GitHubReleaseUpdateChecker checker, string dataFolderName, string resultFile, Func<bool> relaunchMinimized)
 {
     /// <summary>Starts the swap script's process; tests replace it to check what would run.</summary>
     internal Action<ProcessStartInfo> StartProcess { get; init; } = startInfo => Process.Start(startInfo)?.Dispose();
-
-    /// <summary>The arguments this process was started with; tests replace it.</summary>
-    internal Func<IReadOnlyList<string>> CommandLine { get; init; } = Environment.GetCommandLineArgs;
 
     /// <summary>Downloads <paramref name="update"/> and starts the script that swaps it in, without a cancellation token (see the other overload).</summary>
     /// <param name="update">The release to download and install.</param>
@@ -32,7 +31,8 @@ internal sealed class UpdateInstaller(GitHubReleaseUpdateChecker checker, string
     /// Downloads and extracts <paramref name="update"/>, then starts the script that swaps it in
     /// once this process exits. The caller must shut the app down straight after this returns.
     /// Throws <see cref="UnauthorizedAccessException"/> if the install folder isn't writable (e.g.
-    /// under Program Files) so the caller can point the user at a manual download instead.
+    /// under Program Files) so the caller can point the user at a manual download instead. A failure
+    /// before the script has started deletes the attempt's work folder, so downloads don't pile up.
     /// </summary>
     /// <param name="update">The release to download and install.</param>
     /// <param name="cancellationToken">Cancels the download and extraction.</param>
@@ -50,12 +50,35 @@ internal sealed class UpdateInstaller(GitHubReleaseUpdateChecker checker, string
             Path.GetTempPath(),
             $"{dataFolderName}.Update",
             $"v{update.Version.ToString(3)}-{DateTime.UtcNow.ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture)}");
-        string stagingDir = Path.Combine(workDir, "files");
+        var request = new ApplyUpdateRequest(
+            Environment.ProcessId, Path.Combine(workDir, "files"), installDir, exePath, workDir, update.Version.ToString(3), resultFile);
+
+        try
+        {
+            await StageAndLaunchAsync(update, request, cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            // The script never started, so there's no backup in here to keep.
+            TryDeleteDirectory(workDir);
+            throw;
+        }
+    }
+
+    /// <summary>Downloads and extracts <paramref name="update"/> into the work folder, then starts the swap script.</summary>
+    /// <param name="update">The release to download and install.</param>
+    /// <param name="request">The folders and executable the script works with.</param>
+    /// <param name="cancellationToken">Cancels the download and extraction.</param>
+    /// <returns>A task that completes once the swap script has been started.</returns>
+    private async Task StageAndLaunchAsync(AvailableUpdate update, ApplyUpdateRequest request, CancellationToken cancellationToken)
+    {
+        string workDir = request.WorkDir;
+        string stagingDir = request.Source;
         Directory.CreateDirectory(stagingDir);
 
         string zipPath = Path.Combine(workDir, "update.zip");
         await checker.DownloadAsync(update, zipPath, cancellationToken).ConfigureAwait(false);
-        ExtractAndVerify(zipPath, stagingDir, Path.GetFileName(exePath));
+        ExtractAndVerify(zipPath, stagingDir, Path.GetFileName(request.Exe));
 
         string scriptPath = Path.Combine(workDir, "apply-update.ps1");
         await File.WriteAllTextAsync(scriptPath, ApplyUpdateScript, cancellationToken).ConfigureAwait(false);
@@ -67,14 +90,29 @@ internal sealed class UpdateInstaller(GitHubReleaseUpdateChecker checker, string
             CreateNoWindow = true,
         };
         foreach (string arg in new[] { "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", scriptPath }
-            .Concat(new ApplyUpdateRequest(
-                Environment.ProcessId, stagingDir, installDir, exePath, workDir, update.Version.ToString(3), resultFile,
-                AutoStartService.WasStartedMinimized(CommandLine())).ToScriptArguments()))
+            .Concat((request with { Minimized = relaunchMinimized() }).ToScriptArguments()))
         {
             startInfo.ArgumentList.Add(arg);
         }
 
         StartProcess(startInfo);
+    }
+
+    /// <summary>Deletes a failed attempt's work folder, best-effort.</summary>
+    /// <param name="directory">The folder to delete with everything in it.</param>
+    private static void TryDeleteDirectory(string directory)
+    {
+        try
+        {
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Best-effort: the failure being reported matters more than the leftover folder.
+        }
     }
 
     /// <summary>Extracts the downloaded zip and checks it holds the app's executable, so a wrong or broken release is never swapped in.</summary>
