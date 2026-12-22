@@ -48,10 +48,6 @@ public sealed class SubscriberInvokerTests
 
         public override void WriteLine(string? message) => FailOnMarker(message);
 
-        public override void TraceEvent(
-            TraceEventCache? eventCache, string source, TraceEventType eventType, int id, string? format, params object?[]? args)
-            => FailOnMarker(string.Join(" ", args ?? []));
-
         private void FailOnMarker(string? message)
         {
             if (message?.Contains(marker) == true)
