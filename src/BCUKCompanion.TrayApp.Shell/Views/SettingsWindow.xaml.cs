@@ -60,7 +60,7 @@ public partial class SettingsWindow : Window
             StartupSetting.Apply(
                 _settings,
                 StartWithWindowsCheckBox.IsChecked == true,
-                AutoStartService.IsEnabled,
+                AutoStartService.Capture,
                 AutoStartService.SetEnabled,
                 _settings.Save);
         }

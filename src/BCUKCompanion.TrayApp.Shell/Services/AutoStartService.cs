@@ -42,6 +42,27 @@ internal static class AutoStartService
         }
     }
 
+    /// <summary>Remembers the Run-key entry as it is now: its command and value kind, or that there is none.</summary>
+    /// <returns>Puts the entry back that way.</returns>
+    public static Action Capture()
+    {
+        using RegistryKey? key = Registry.CurrentUser.OpenSubKey(RunKeyPath, writable: false);
+        object? command = key?.GetValue(_valueName, defaultValue: null, RegistryValueOptions.DoNotExpandEnvironmentNames);
+        if (command is null)
+        {
+            return () => SetEnabled(false);
+        }
+
+        // Not null here: a value was read from it.
+        RegistryValueKind kind = key!.GetValueKind(_valueName);
+        string valueName = _valueName;
+        return () =>
+        {
+            using RegistryKey run = Registry.CurrentUser.CreateSubKey(RunKeyPath, writable: true);
+            run.SetValue(valueName, command, kind);
+        };
+    }
+
     /// <summary>Whether the current user's Run key has this app's entry.</summary>
     /// <returns>True when the entry exists; false when it or the Run key is missing.</returns>
     public static bool IsEnabled()

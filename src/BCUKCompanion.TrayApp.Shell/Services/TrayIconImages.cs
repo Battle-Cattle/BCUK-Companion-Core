@@ -16,7 +16,9 @@ internal sealed class TrayIconImages : IDisposable
     public TrayIconImages(Icon source)
     {
         Connected = new Icon(source, SystemInformation.SmallIconSize);
-        using Bitmap bitmap = Connected.ToBitmap();
+        using Bitmap frame = Connected.ToBitmap();
+        // A 32-bit copy: a palette image (a PNG frame can be one) can't be drawn on.
+        using var bitmap = new Bitmap(frame);
         DrawBadge(bitmap);
         _badgeHandle = bitmap.GetHicon();
         Disconnected = Icon.FromHandle(_badgeHandle);

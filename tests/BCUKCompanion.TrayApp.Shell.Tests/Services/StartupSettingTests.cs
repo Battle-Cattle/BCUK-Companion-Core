@@ -8,12 +8,18 @@ public sealed class StartupSettingTests
     private readonly AppSettings settings = new();
     private bool registered;
 
+    private Action Capture()
+    {
+        var was = registered;
+        return () => registered = was;
+    }
+
     [Fact]
     public void Apply_ChangesTheRunEntryAndTheSetting()
     {
         var saved = false;
 
-        StartupSetting.Apply(settings, true, () => registered, v => registered = v, () => saved = settings.StartWithWindows);
+        StartupSetting.Apply(settings, true, Capture, v => registered = v, () => saved = settings.StartWithWindows);
 
         Assert.True(registered);
         Assert.True(saved);
@@ -23,7 +29,7 @@ public sealed class StartupSettingTests
     public void Apply_WhenSavingFails_RestoresBoth()
     {
         Assert.Throws<IOException>(() => StartupSetting.Apply(
-            settings, true, () => registered, v => registered = v, () => throw new IOException("locked")));
+            settings, true, Capture, v => registered = v, () => throw new IOException("locked")));
 
         Assert.False(registered);
         Assert.False(settings.StartWithWindows);
@@ -35,7 +41,7 @@ public sealed class StartupSettingTests
         var saves = 0;
 
         Assert.Throws<UnauthorizedAccessException>(() => StartupSetting.Apply(
-            settings, true, () => false, _ => throw new UnauthorizedAccessException(), () => saves++));
+            settings, true, Capture, _ => throw new UnauthorizedAccessException(), () => saves++));
 
         Assert.Equal(0, saves);
         Assert.False(settings.StartWithWindows);
@@ -44,17 +50,10 @@ public sealed class StartupSettingTests
     [Fact]
     public void Apply_WhenRestoringAlsoFails_ReportsTheSaveFailure()
     {
-        var writes = 0;
-
         var error = Assert.Throws<IOException>(() => StartupSetting.Apply(
-            settings, true, () => false,
-            _ =>
-            {
-                if (++writes > 1)
-                {
-                    throw new UnauthorizedAccessException();
-                }
-            },
+            settings, true,
+            () => () => throw new UnauthorizedAccessException(),
+            v => registered = v,
             () => throw new IOException("locked")));
 
         Assert.Equal("locked", error.Message);

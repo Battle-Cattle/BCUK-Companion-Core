@@ -472,12 +472,18 @@ internal sealed class TrayAppController : IDisposable
     /// arriving — so surface it and restart listening if we're still logged in,
     /// backing off when it keeps faulting (see <see cref="ListenLoopRestarter"/>).
     /// </summary>
-    /// <param name="sender">The <see cref="CompanionClient"/> whose loop faulted (unused).</param>
+    /// <param name="sender">The <see cref="CompanionClient"/> whose loop faulted; a fault from a replaced one is ignored.</param>
     /// <param name="ex">The exception that ended the loop (unused; the balloon shows a fixed message).</param>
     internal void OnListenLoopFaulted(object? sender, Exception ex)
     {
         _environment.Dispatcher.Invoke(() =>
         {
+            // Queued before a server change, it can run after it: the new client hasn't faulted.
+            if (sender is not null && !ReferenceEquals(sender, _companionClient))
+            {
+                return;
+            }
+
             ResetConnectionStatus();
             _trayIcon.ShowBalloon(_options.DisplayName, "Lost connection to the event stream — reconnecting…");
             CompanionClient faulted = _companionClient;

@@ -448,6 +448,24 @@ public sealed class TrayAppControllerTests : IDisposable
     }
 
     [SkippableFact]
+    public void ListenLoopFault_FromAReplacedClient_IsIgnored()
+    {
+        WindowsOnly.Skip();
+        SaveToken("token");
+        WpfTest.Run(() =>
+        {
+            using var controller = Controller();
+            controller.Start();
+            using var replaced = new CompanionClient(new Uri("https://old.example"), new MemoryTokenStore());
+            var before = controller.TrayIcon.NotifyIcon.BalloonTipText;
+
+            controller.OnListenLoopFaulted(replaced, new InvalidOperationException());
+
+            Assert.Equal(before, controller.TrayIcon.NotifyIcon.BalloonTipText);
+        });
+    }
+
+    [SkippableFact]
     public void ListenLoopFault_WithAnUnreadableToken_ReportsTheFailedRestart()
     {
         WindowsOnly.Skip();

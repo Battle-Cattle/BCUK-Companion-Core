@@ -158,6 +158,37 @@ public sealed class TrayIconControllerTests
     }
 
     [SkippableFact]
+    public void Icon_FromAPaletteImage_StillGetsItsDot()
+    {
+        WindowsOnly.Skip();
+        WpfTest.Run(() =>
+        {
+            // A one-image .ico whose image is a palette PNG.
+            using var png = new MemoryStream();
+            using (var indexed = new System.Drawing.Bitmap(16, 16, System.Drawing.Imaging.PixelFormat.Format8bppIndexed))
+            {
+                indexed.Save(png, System.Drawing.Imaging.ImageFormat.Png);
+            }
+
+            using var ico = new MemoryStream();
+            using (var writer = new BinaryWriter(ico, System.Text.Encoding.UTF8, leaveOpen: true))
+            {
+                writer.Write([0, 0, 1, 0, 1, 0, 16, 16, 0, 0, 1, 0, 8, 0]);
+                writer.Write((int)png.Length);
+                writer.Write(22);
+                writer.Write(png.ToArray());
+            }
+
+            ico.Position = 0;
+            using var hostIcon = new System.Drawing.Icon(ico);
+
+            using var tray = new TrayIconController("Companion", icon: hostIcon);
+
+            Assert.NotNull(tray.NotifyIcon.Icon);
+        });
+    }
+
+    [SkippableFact]
     public void ShowBalloon_UsesTheTitleWhenThereIsNoText()
     {
         WindowsOnly.Skip();
