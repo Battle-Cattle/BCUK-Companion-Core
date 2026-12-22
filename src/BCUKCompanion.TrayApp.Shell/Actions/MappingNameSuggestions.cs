@@ -40,17 +40,20 @@ internal sealed class MappingNameSuggestions
     /// <summary>
     /// The bot's reward ids by title, ignoring case, as of the last rewards fetch; null before one
     /// succeeds, while another is in flight, after one fails, and once the client that fetched them
-    /// has been replaced.
+    /// has been replaced or logged out.
     /// </summary>
     public IReadOnlyDictionary<string, string>? LiveRewardIds => CurrentRewards?.Ids;
 
     /// <summary>The last rewards fetch, or null when <see cref="LiveRewardIds"/> would be.</summary>
     private (CompanionClient Client, IReadOnlyDictionary<string, string> Ids, IReadOnlyDictionary<string, string> Titles)? CurrentRewards =>
-        _rewardIds is { } fetched && ReferenceEquals(fetched.Client, _getCompanionClient?.Invoke()) ? fetched : null;
+        _rewardIds is { } fetched && ReferenceEquals(fetched.Client, _getCompanionClient?.Invoke()) && fetched.Client.IsLoggedIn
+            ? fetched
+            : null;
 
     /// <summary>
     /// The mapping's row in the mappings list. When reward mappings share a title, one bound to a reward
-    /// that has since been renamed or deleted says so, which tells the rows apart.
+    /// that has since been renamed or deleted says so, which tells the rows apart. A deleted reward's row also shows
+    /// the start of its id, since several deleted rewards can have had the same title.
     /// </summary>
     /// <param name="mapping">The mapping to label.</param>
     /// <returns>The mapping's own label, followed by what happened to its reward when that's needed.</returns>
@@ -64,7 +67,7 @@ internal sealed class MappingNameSuggestions
 
         if (!rewards.Titles.TryGetValue(rewardId, out string? title))
         {
-            return $"{label} - reward no longer exists";
+            return $"{label} - reward no longer exists (ID {rewardId[..Math.Min(8, rewardId.Length)]})";
         }
 
         return string.Equals(title, mapping.RewardTitle, StringComparison.OrdinalIgnoreCase)

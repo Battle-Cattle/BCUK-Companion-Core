@@ -56,7 +56,7 @@ public sealed class MappingNameSuggestionsTests : IDisposable
 
     [Theory]
     [InlineData("3", "Hydrate (0 action(s)) - reward now called \"lights\"")]
-    [InlineData("9", "Hydrate (0 action(s)) - reward no longer exists")]
+    [InlineData("9", "Hydrate (0 action(s)) - reward no longer exists (ID 9)")]
     public async Task MappingsSharingATitle_AreToldApartByWhatHappenedToTheirReward(string oldId, string expected)
     {
         var old = new EventActionMapping("Hydrate", []) { RewardId = oldId };
@@ -71,6 +71,36 @@ public sealed class MappingNameSuggestionsTests : IDisposable
 
         Assert.Equal(expected, suggestions.LabelFor(old));
         Assert.Equal(current.ToString(), suggestions.LabelFor(current));
+    }
+
+    [Fact]
+    public async Task DeletedRewardsSharingATitle_AreToldApartById()
+    {
+        var first = new EventActionMapping("Hydrate", []) { RewardId = "aaaaaaaa-1111" };
+        var second = new EventActionMapping("Hydrate", []) { RewardId = "bbbbbbbb-2222" };
+        CompanionClient client = Client(Answering());
+        var suggestions = new MappingNameSuggestions(new EventActionMappingsEditor([first, second]), () => client);
+
+        await Refresh(suggestions)!;
+
+        Assert.EndsWith("(ID aaaaaaaa)", suggestions.LabelFor(first));
+        Assert.EndsWith("(ID bbbbbbbb)", suggestions.LabelFor(second));
+    }
+
+    [Fact]
+    public async Task LoggingOut_DropsWhatWasKnownAboutTheRewards()
+    {
+        var old = new EventActionMapping("Hydrate", []) { RewardId = "9" };
+        var other = new EventActionMapping("Hydrate", []) { RewardId = "1" };
+        CompanionClient client = Client(Answering());
+        var suggestions = new MappingNameSuggestions(new EventActionMappingsEditor([old, other]), () => client);
+        await Refresh(suggestions)!;
+        Assert.NotEqual(old.ToString(), suggestions.LabelFor(old));
+
+        client.Logout();
+
+        Assert.Equal(old.ToString(), suggestions.LabelFor(old));
+        Assert.Null(suggestions.LiveRewardIds);
     }
 
     [Fact]

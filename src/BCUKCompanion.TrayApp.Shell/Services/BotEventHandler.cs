@@ -229,14 +229,16 @@ internal sealed class BotEventHandler
 
         // Off the UI thread: building the dispatcher typically loads the saved config.
         Task<PreparedEventDispatch?> preparing = Task.Run(() => createDispatcher().Prepare(botEvent));
-        try
-        {
-            return await preparing.WaitAsync(LookupLimit, _timeProvider).ConfigureAwait(true);
-        }
-        catch (TimeoutException) when (!preparing.IsCompleted)
+        // A race rather than WaitAsync, so a TimeoutException from the preparation itself stays distinct.
+        using var stopTimer = new CancellationTokenSource();
+        Task limit = Task.Delay(LookupLimit, _timeProvider, stopTimer.Token);
+        if (await Task.WhenAny(preparing, limit).ConfigureAwait(true) != preparing)
         {
             throw new TimeoutException("Looking up this event's actions and devices took too long, so they weren't run.");
         }
+
+        stopTimer.Cancel();
+        return await preparing.ConfigureAwait(true);
     }
 
     /// <summary>The devices the prepared actions use.</summary>

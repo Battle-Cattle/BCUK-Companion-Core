@@ -392,15 +392,19 @@ public sealed class BotEventHandlerTests : IDisposable
         try
         {
             handler.OnRedemption(client, Redemption(ackRequired: false));
+            // The command arrives later, so reaching the redemption's deadline leaves its own lookup in time.
+            clock.Advance(BotEventHandler.LookupLimit / 2);
             handler.OnAdvancedCommand(client, Command(ackRequired: false));
             Assert.False(await command.Started.WaitAsync(TimeSpan.FromMilliseconds(100)));
 
-            clock.Advance(BotEventHandler.LookupLimit);
+            clock.Advance(BotEventHandler.LookupLimit / 2);
 
             Assert.True(await command.Started.WaitAsync(TimeSpan.FromSeconds(5)));
             command.FinishOldest();
             await DrainAsync();
-            Assert.Empty(redemption.Runs);
+            // The lookup finishing late must not run the actions after all.
+            stuck.Set();
+            Assert.False(await redemption.Started.WaitAsync(TimeSpan.FromMilliseconds(200)));
             lock (balloons)
             {
                 Assert.Contains(balloons, b => b.Text.Contains("took too long", StringComparison.Ordinal));
