@@ -39,7 +39,8 @@ internal sealed class MappingNameSuggestions
 
     /// <summary>
     /// The bot's reward ids by title, ignoring case, as of the last rewards fetch; null before one
-    /// succeeds, after one fails, and once the client that fetched them has been replaced.
+    /// succeeds, while another is in flight, after one fails, and once the client that fetched them
+    /// has been replaced.
     /// </summary>
     public IReadOnlyDictionary<string, string>? LiveRewardIds =>
         _rewardIds is { } fetched && ReferenceEquals(fetched.Client, _getCompanionClient?.Invoke()) ? fetched.Ids : null;
@@ -78,6 +79,12 @@ internal sealed class MappingNameSuggestions
             _rewardIds = null;
             showNotice($"Log in to load {NounFor(kind)}.");
             return null;
+        }
+
+        if (kind == EventActionTriggerKind.Reward)
+        {
+            // A reward may have been renamed since the last fetch: don't bind to its old ids meanwhile.
+            _rewardIds = null;
         }
 
         showNotice(string.Empty);
@@ -193,12 +200,6 @@ internal sealed class MappingNameSuggestions
 
         if (failure is not null)
         {
-            if (kind == EventActionTriggerKind.Reward)
-            {
-                // The older list may name a reward that has since been renamed.
-                _rewardIds = null;
-            }
-
             showNotice($"Couldn't load {NounFor(kind)}: {failure}");
             return;
         }

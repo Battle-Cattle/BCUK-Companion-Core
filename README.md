@@ -138,6 +138,9 @@ CompanionTrayApplication.Run(new CompanionTrayAppOptions
   same-title mappings with no id. If no mapping holds the id, every mapping with
   the title runs, including one bound to another id (a deleted and recreated
   reward). The mappings window names any mapping that no live reward would run.
+  A mapping added while the reward list is still loading is stored by title only.
+  **Before going back to Shell 0.20 or Core 0.23**, back up the mappings file:
+  saving it with an older version removes every stored reward id.
 - `EventActionMapping.TriggerKind` decides whether a mapping matches a
   reward title (`Reward`, the default — configs saved before this field
   existed load as rewards) or an advanced command name (`Command`); the

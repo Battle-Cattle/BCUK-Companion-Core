@@ -238,6 +238,32 @@ public sealed class MappingNameSuggestionsTests : IDisposable
     }
 
     [Fact]
+    public async Task RewardIds_AreUnavailableWhileALaterFetchIsInFlight()
+    {
+        var release = new TaskCompletionSource();
+        var hold = false;
+        var client = Client(new RouteHttpHandler(_ =>
+        {
+            if (hold)
+            {
+                release.Task.Wait();
+            }
+
+            return RouteHttpHandler.Json(Rewards);
+        }));
+        var suggestions = new MappingNameSuggestions(editor, () => client);
+        await Refresh(suggestions)!;
+
+        hold = true;
+        Task pending = Refresh(suggestions)!;
+
+        Assert.Null(suggestions.LiveRewardIds);
+        release.SetResult();
+        await pending;
+        Assert.NotNull(suggestions.LiveRewardIds);
+    }
+
+    [Fact]
     public async Task RewardIds_AreDroppedWhenALaterFetchFails()
     {
         var fail = false;
