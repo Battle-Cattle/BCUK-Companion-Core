@@ -1,4 +1,5 @@
 using System.IO;
+using System.Net;
 using System.Net.Http;
 using System.Reflection;
 using BCUKCompanion.Core.Updates;
@@ -227,11 +228,17 @@ internal sealed class CompanionUpdater
 
     /// <summary>
     /// Whether an install failure may well not happen next time: a network or file error, or a
-    /// timeout. A bad checksum, a broken zip or an unwritable install folder won't fix itself.
+    /// timeout. A release file the server says isn't there, a bad checksum, a broken zip or an
+    /// unwritable install folder won't fix itself.
     /// </summary>
     /// <param name="ex">Why the install failed.</param>
     /// <returns>True when the next launch check should try the same version again.</returns>
-    private static bool IsTransient(Exception ex) => ex is HttpRequestException or IOException or OperationCanceledException;
+    private static bool IsTransient(Exception ex) => ex switch
+    {
+        HttpRequestException { StatusCode: HttpStatusCode.NotFound or HttpStatusCode.Gone } => false,
+        HttpRequestException or IOException or OperationCanceledException => true,
+        _ => false,
+    };
 
     /// <summary>Tells the user an install failed: a balloon for the launch check, or a message box offering the download page for a menu click.</summary>
     /// <param name="update">The release that failed to install.</param>

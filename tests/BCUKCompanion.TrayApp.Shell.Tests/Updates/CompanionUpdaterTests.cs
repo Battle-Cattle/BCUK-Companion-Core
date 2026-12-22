@@ -108,6 +108,7 @@ public sealed class CompanionUpdaterTests : IDisposable
         new HttpRequestException("No network."),
         new IOException("The connection dropped."),
         new TaskCanceledException("Timed out."),
+        new HttpRequestException("Unavailable.", null, HttpStatusCode.ServiceUnavailable),
     };
 
     [Theory]
@@ -119,6 +120,19 @@ public sealed class CompanionUpdaterTests : IDisposable
         await CreateUpdater(new GatedHandler(HttpStatusCode.OK, ReleaseJson("v1.1.0"))).RunAsync(interactive: false);
 
         Assert.Equal(2, installs.Count);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.NotFound)]
+    [InlineData(HttpStatusCode.Gone)]
+    public async Task AReleaseFileThatIsNotThere_IsNotTriedAgainAtLaunch(HttpStatusCode status)
+    {
+        var missing = new HttpRequestException("Missing.", null, status);
+        await CreateUpdater(new GatedHandler(HttpStatusCode.OK, ReleaseJson("v1.1.0")), installError: missing).RunAsync(interactive: false);
+
+        await CreateUpdater(new GatedHandler(HttpStatusCode.OK, ReleaseJson("v1.1.0"))).RunAsync(interactive: false);
+
+        Assert.Single(installs);
     }
 
     [Fact]

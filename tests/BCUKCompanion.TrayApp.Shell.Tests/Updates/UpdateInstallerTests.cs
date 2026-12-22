@@ -136,6 +136,8 @@ public sealed class UpdateInstallerTests : IDisposable
             Assert.Equal("1.1.0", args[args.IndexOf("-Version") + 1]);
             Assert.Equal(@"C:\data\update-result.json", args[args.IndexOf("-ResultFile") + 1]);
             Assert.Equal(minimized, args.Contains("-Minimized"));
+            // Unique per attempt, so cleaning one up can't delete an earlier attempt's backup.
+            Assert.Matches(@"^v1\.1\.0-\d{14}-[0-9a-f]{8}$", Path.GetFileName(args[args.IndexOf("-WorkDir") + 1]));
         }
         finally
         {
@@ -218,6 +220,14 @@ public sealed class UpdateInstallerTests : IDisposable
                 Directory.Delete(workRoot, recursive: true);
             }
         }
+    }
+
+    [Fact]
+    public void ExtractAndVerify_AZipListingAFileTwice_IsABrokenZipNotAFileError()
+    {
+        string zip = CreateZip(("App.exe", "new"), ("app.exe", "newer"));
+
+        Assert.Throws<InvalidDataException>(() => UpdateInstaller.ExtractAndVerify(zip, Path.Combine(root, "dup"), "App.exe"));
     }
 
     [Fact]

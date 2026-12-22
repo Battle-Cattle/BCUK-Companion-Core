@@ -49,7 +49,7 @@ internal sealed class UpdateInstaller(
         string workDir = Path.Combine(
             Path.GetTempPath(),
             $"{dataFolderName}.Update",
-            $"v{update.Version.ToString(3)}-{DateTime.UtcNow.ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture)}");
+            $"v{update.Version.ToString(3)}-{DateTime.UtcNow.ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture)}-{Guid.NewGuid().ToString("N")[..8]}");
         var request = new ApplyUpdateRequest(
             Environment.ProcessId, Path.Combine(workDir, "files"), installDir, exePath, workDir, update.Version.ToString(3), resultFile);
 
@@ -119,13 +119,30 @@ internal sealed class UpdateInstaller(
     /// <param name="zipPath">The downloaded, checksum-verified release zip.</param>
     /// <param name="stagingDir">The empty folder to extract it into.</param>
     /// <param name="exeName">The running executable's file name, e.g. <c>MyApp.exe</c>.</param>
-    /// <exception cref="InvalidDataException">The zip doesn't contain <paramref name="exeName"/> at its root.</exception>
+    /// <exception cref="InvalidDataException">The zip lists a file twice, or doesn't contain <paramref name="exeName"/> at its root.</exception>
     internal static void ExtractAndVerify(string zipPath, string stagingDir, string exeName)
     {
+        EnsureNoDuplicateEntries(zipPath);
         ZipFile.ExtractToDirectory(zipPath, stagingDir);
         if (!File.Exists(Path.Combine(stagingDir, exeName)))
         {
             throw new InvalidDataException($"The downloaded update doesn't contain {exeName}.");
+        }
+    }
+
+    /// <summary>
+    /// Rejects a zip that lists the same file twice. Extracting it would fail with an
+    /// <see cref="IOException"/>, which looks like a passing disk problem and would be retried.
+    /// </summary>
+    /// <param name="zipPath">The downloaded release zip.</param>
+    /// <exception cref="InvalidDataException">Two entries name the same file, ignoring case as Windows does.</exception>
+    private static void EnsureNoDuplicateEntries(string zipPath)
+    {
+        using var archive = ZipFile.OpenRead(zipPath);
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (archive.Entries.Any(entry => !names.Add(entry.FullName.Replace('\\', '/'))))
+        {
+            throw new InvalidDataException("The downloaded update lists the same file twice.");
         }
     }
 
