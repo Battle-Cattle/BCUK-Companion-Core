@@ -77,14 +77,14 @@ public sealed class MappingNameSuggestionsTests : IDisposable
     public async Task DeletedRewardsSharingATitle_AreToldApartById()
     {
         var first = new EventActionMapping("Hydrate", []) { RewardId = "aaaaaaaa-1111" };
-        var second = new EventActionMapping("Hydrate", []) { RewardId = "bbbbbbbb-2222" };
+        var second = new EventActionMapping("Hydrate", []) { RewardId = "aaaaaaaa-2222" };
         CompanionClient client = Client(Answering());
         var suggestions = new MappingNameSuggestions(new EventActionMappingsEditor([first, second]), () => client);
 
         await Refresh(suggestions)!;
 
-        Assert.EndsWith("(ID aaaaaaaa)", suggestions.LabelFor(first));
-        Assert.EndsWith("(ID bbbbbbbb)", suggestions.LabelFor(second));
+        Assert.EndsWith("(ID aaaaaaaa-1111)", suggestions.LabelFor(first));
+        Assert.EndsWith("(ID aaaaaaaa-2222)", suggestions.LabelFor(second));
     }
 
     [Fact]

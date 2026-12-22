@@ -53,7 +53,7 @@ internal sealed class MappingNameSuggestions
     /// <summary>
     /// The mapping's row in the mappings list. When reward mappings share a title, one bound to a reward
     /// that has since been renamed or deleted says so, which tells the rows apart. A deleted reward's row also shows
-    /// the start of its id, since several deleted rewards can have had the same title.
+    /// its id, since several deleted rewards can have had the same title.
     /// </summary>
     /// <param name="mapping">The mapping to label.</param>
     /// <returns>The mapping's own label, followed by what happened to its reward when that's needed.</returns>
@@ -67,7 +67,7 @@ internal sealed class MappingNameSuggestions
 
         if (!rewards.Titles.TryGetValue(rewardId, out string? title))
         {
-            return $"{label} - reward no longer exists (ID {rewardId[..Math.Min(8, rewardId.Length)]})";
+            return $"{label} - reward no longer exists (ID {rewardId})";
         }
 
         return string.Equals(title, mapping.RewardTitle, StringComparison.OrdinalIgnoreCase)
