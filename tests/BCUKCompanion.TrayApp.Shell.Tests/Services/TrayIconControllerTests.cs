@@ -139,7 +139,9 @@ public sealed class TrayIconControllerTests
                 graphics.Clear(System.Drawing.Color.Blue);
             }
 
-            using var hostIcon = System.Drawing.Icon.FromHandle(source.GetHicon());
+            // FromHandle doesn't own the handle, so it's destroyed separately.
+            var handle = source.GetHicon();
+            using var hostIcon = System.Drawing.Icon.FromHandle(handle);
             using var tray = new TrayIconController("Companion", icon: hostIcon);
 
             // The centre of the lower right quarter, where the dot goes.
@@ -154,6 +156,8 @@ public sealed class TrayIconControllerTests
             Assert.Equal(System.Drawing.Color.Blue.ToArgb(), Corner().ToArgb());
             tray.SetConnected(false);
             Assert.Equal(System.Drawing.Color.Red.ToArgb(), Corner().ToArgb());
+
+            DestroyIcon(handle);
         });
     }
 
@@ -216,4 +220,7 @@ public sealed class TrayIconControllerTests
             tray.ShowBalloon("Title", "Body");
         });
     }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool DestroyIcon(nint handle);
 }

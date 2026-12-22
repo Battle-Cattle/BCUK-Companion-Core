@@ -137,14 +137,14 @@ internal sealed class TrayAppController : IDisposable
     }
 
     /// <summary>Opens the Login window, or, while starting quietly with it closed, only shows <paramref name="balloonText"/>.</summary>
-    /// <param name="balloonText">Says why a login is needed; null when a balloon has already said so.</param>
-    private void AskForLogin(string? balloonText)
+    /// <param name="balloonText">Says why a login is needed.</param>
+    private void AskForLogin(string balloonText)
     {
         if (!_isStartingQuietly || _loginWindow is not null)
         {
             ShowLoginWindow();
         }
-        else if (balloonText is not null)
+        else
         {
             _trayIcon.ShowBalloon(_options.DisplayName, balloonText);
         }
@@ -414,7 +414,7 @@ internal sealed class TrayAppController : IDisposable
     /// <param name="id">The newest activity event id shown; ignored unless it's above the saved one.</param>
     internal void SaveLastActivityEventId(string activityKey, long id) => _lastActivityEventIds.Save(activityKey, id);
 
-    /// <summary>Shows the connection state on the tray icon; a rejected token is discarded and the Login window opened.</summary>
+    /// <summary>Shows the connection state on the tray icon; a rejected token is discarded and a login asked for.</summary>
     /// <param name="sender">The event stream that raised it; an update from a replaced client's stream is ignored.</param>
     /// <param name="state">The stream's new connection state.</param>
     internal void OnConnectionStateChanged(object? sender, CompanionConnectionState state)
@@ -448,7 +448,8 @@ internal sealed class TrayAppController : IDisposable
 
     /// <summary>
     /// The bot rejected the token (revoked or replaced): discards it, so the next launch doesn't
-    /// retry it and the Login window starts from a logged-out state, then opens the Login window.
+    /// retry it and the Login window starts from a logged-out state, then asks for a login: the
+    /// window, or only a balloon while starting quietly.
     /// Only that token, though: one saved since (a new login while this loop was connecting) is
     /// kept, and then there's nothing to do. Runs on the listen loop's thread via Invoke, so a
     /// token file that can't be deleted is reported rather than thrown back into (and faulting) the loop.
@@ -457,11 +458,17 @@ internal sealed class TrayAppController : IDisposable
     {
         if (LoginCleanup.DiscardRejectedLogin(_companionClient, text => _trayIcon.ShowBalloon(_options.DisplayName, text)))
         {
-            // Still logged in if the rejected token couldn't be deleted, which has its own balloon.
             _trayIcon.SetLoggedIn(_companionClient.IsLoggedIn);
-            AskForLogin(_companionClient.IsLoggedIn
-                ? null
-                : $"Your login is no longer valid. Right-click the {_options.DisplayName} tray icon to log in again.");
+
+            // Still logged in if the token couldn't be deleted (it has its own balloon). The tray item
+            // then says Account, so opening the window is the only way to Login, even starting quietly.
+            if (_companionClient.IsLoggedIn)
+            {
+                ShowLoginWindow();
+                return;
+            }
+
+            AskForLogin($"Your login is no longer valid. Right-click the {_options.DisplayName} tray icon to log in again.");
         }
     }
 

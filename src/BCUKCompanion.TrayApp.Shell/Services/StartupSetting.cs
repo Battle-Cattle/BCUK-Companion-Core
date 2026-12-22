@@ -1,3 +1,4 @@
+using System.IO;
 namespace BCUKCompanion.TrayApp.Services;
 
 /// <summary>
@@ -10,7 +11,7 @@ internal static class StartupSetting
     /// Writes the Run key, then saves the settings. If saving fails, restores
     /// <see cref="AppSettings.StartWithWindows"/>, so a later save of the shared settings can't
     /// write the change that was reported as failed, tries to put the Run key back, and rethrows.
-    /// A failure to put it back is only traced.
+    /// If that fails too, the rethrown error says the entry may have changed.
     /// </summary>
     /// <param name="settings">The settings to change.</param>
     /// <param name="enabled">Whether the app should start with Windows.</param>
@@ -27,25 +28,33 @@ internal static class StartupSetting
         {
             save();
         }
-        catch (Exception)
+        catch (Exception error)
         {
             settings.StartWithWindows = previous;
-            Restore(restoreRunEntry);
+            if (!TryRestore(restoreRunEntry))
+            {
+                throw new IOException(
+                    $"{error.Message} The start-with-Windows entry may have changed; reopen Settings to check it.", error);
+            }
+
             throw;
         }
     }
 
     /// <summary>Puts the Run-key entry back, without hiding the failure that made it necessary.</summary>
     /// <param name="restoreRunEntry">Puts the entry back as it was.</param>
-    private static void Restore(Action restoreRunEntry)
+    /// <returns>False if it couldn't be put back.</returns>
+    private static bool TryRestore(Action restoreRunEntry)
     {
         try
         {
             restoreRunEntry();
+            return true;
         }
         catch (Exception ex)
         {
             System.Diagnostics.Trace.TraceError("Couldn't restore the start-with-Windows entry: {0}", ex);
+            return false;
         }
     }
 }

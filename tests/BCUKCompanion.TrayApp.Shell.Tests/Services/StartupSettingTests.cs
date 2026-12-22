@@ -48,7 +48,7 @@ public sealed class StartupSettingTests
     }
 
     [Fact]
-    public void Apply_WhenRestoringAlsoFails_ReportsTheSaveFailure()
+    public void Apply_WhenRestoringAlsoFails_SaysTheEntryMayHaveChanged()
     {
         var error = Assert.Throws<IOException>(() => StartupSetting.Apply(
             settings, true,
@@ -56,7 +56,7 @@ public sealed class StartupSettingTests
             v => registered = v,
             () => throw new IOException("locked")));
 
-        Assert.Equal("locked", error.Message);
+        Assert.Equal("locked The start-with-Windows entry may have changed; reopen Settings to check it.", error.Message);
         Assert.False(settings.StartWithWindows);
     }
 }

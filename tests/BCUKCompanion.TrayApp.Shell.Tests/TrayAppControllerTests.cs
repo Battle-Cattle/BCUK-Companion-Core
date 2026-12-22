@@ -250,8 +250,10 @@ public sealed class TrayAppControllerTests : IDisposable
         });
     }
 
-    [SkippableFact]
-    public void ATokenThatCantBeDeleted_IsReportedAndListeningStops()
+    [SkippableTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ATokenThatCantBeDeleted_IsReportedAndListeningStops(bool atSignIn)
     {
         WindowsOnly.Skip();
         bot.Respond = _ => RouteHttpHandler.Json("{}", HttpStatusCode.Unauthorized);
@@ -261,7 +263,7 @@ public sealed class TrayAppControllerTests : IDisposable
         WpfTest.Run(async () =>
         {
             using var controller = Controller();
-            controller.Start();
+            controller.Start(atSignIn ? ["--minimized"] : []);
 
             await WpfTest.WaitUntil(() => controller.LoginWindow is not null);
             Assert.StartsWith("Test Companion: Couldn't discard the rejected login:", Balloon(controller));
