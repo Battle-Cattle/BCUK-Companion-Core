@@ -167,6 +167,34 @@ public sealed class TrayIconControllerTests
     }
 
     [SkippableFact]
+    public void Icon_WithNoneFromTheHost_IsTheDefaultWithADotUntilConnected()
+    {
+        WindowsOnly.Skip();
+        WpfTest.Run(() =>
+        {
+            using var tray = new TrayIconController("Companion");
+            using var sized = new System.Drawing.Icon(
+                System.Drawing.SystemIcons.Application, System.Windows.Forms.SystemInformation.SmallIconSize);
+            using var expected = sized.ToBitmap();
+
+            int[] Pixels(System.Drawing.Bitmap bitmap) =>
+                [.. from y in Enumerable.Range(0, bitmap.Height)
+                    from x in Enumerable.Range(0, bitmap.Width)
+                    select bitmap.GetPixel(x, y).ToArgb()];
+
+            using (var shown = tray.NotifyIcon.Icon!.ToBitmap())
+            {
+                Assert.Equal(System.Drawing.Color.Red.ToArgb(), shown.GetPixel(shown.Width * 3 / 4, shown.Height * 3 / 4).ToArgb());
+            }
+
+            tray.SetConnected(true);
+
+            using var connected = tray.NotifyIcon.Icon!.ToBitmap();
+            Assert.Equal(Pixels(expected), Pixels(connected));
+        });
+    }
+
+    [SkippableFact]
     public void Icon_FromAPaletteImage_StillGetsItsDot()
     {
         WindowsOnly.Skip();
