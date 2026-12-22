@@ -96,6 +96,57 @@ public sealed class EventActionMappingsWindowTests : IDisposable
 
     private static EventActionMapping Mapping(string title, params IEventAction[] actions) => new(title, actions);
 
+    // A row's text comes from a template, which is only in the visual tree.
+    private static string? RowText(System.Windows.DependencyObject element) =>
+        element is TextBlock text
+            ? text.Text
+            : Enumerable.Range(0, System.Windows.Media.VisualTreeHelper.GetChildrenCount(element))
+                .Select(i => RowText(System.Windows.Media.VisualTreeHelper.GetChild(element, i)))
+                .FirstOrDefault(found => found is not null);
+
+    [SkippableFact]
+    public void MappingRows_AreLabelled_AndRefreshingKeepsTheSelectedAction()
+    {
+        WindowsOnly.Skip();
+        WpfTest.Run(() =>
+        {
+            var window = new TestWindow(store, Config(Mapping("Hydrate", new DelayAction { DelaySeconds = 1 })));
+            window.Show();
+            window.Select(0);
+            window.ActionList.SelectedIndex = 0;
+
+            window.ClickRefresh();
+            window.UpdateLayout();
+
+            var row = (ListBoxItem)window.MappingList.ItemContainerGenerator.ContainerFromIndex(0);
+            Assert.Equal("Hydrate (1 action(s))", RowText(row));
+            Assert.Equal(0, window.MappingList.SelectedIndex);
+            Assert.Equal(0, window.ActionList.SelectedIndex);
+            window.Close();
+        });
+    }
+
+    [SkippableFact]
+    public void ReturningToTheWindow_RedrawsTheMappingRows()
+    {
+        WindowsOnly.Skip();
+        WpfTest.Run(() =>
+        {
+            var actions = new List<IEventAction>();
+            var window = new TestWindow(store, Config(new EventActionMapping("Hydrate", actions)));
+            window.Show();
+            window.UpdateLayout();
+            var rowContainer = () => (ListBoxItem)window.MappingList.ItemContainerGenerator.ContainerFromIndex(0);
+            actions.Add(new DelayAction { DelaySeconds = 1 });
+
+            window.RefreshMappingRows();
+            window.UpdateLayout();
+
+            Assert.Equal("Hydrate (1 action(s))", RowText(rowContainer()));
+            window.Close();
+        });
+    }
+
     [SkippableFact]
     public void AddMapping_AddsAndSelectsIt_OrExplainsWhatsMissing()
     {

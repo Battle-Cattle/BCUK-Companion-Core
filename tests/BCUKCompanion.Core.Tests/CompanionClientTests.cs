@@ -110,6 +110,11 @@ public class CompanionClientTests
 
         Assert.False(client.IsLoggedIn);
         Assert.Null(tokenStore.Load());
+        Assert.Equal(1, client.LogoutCount);
+
+        client.SetManualToken("def456");
+
+        Assert.Equal(1, client.LogoutCount);
     }
 
     [Fact]

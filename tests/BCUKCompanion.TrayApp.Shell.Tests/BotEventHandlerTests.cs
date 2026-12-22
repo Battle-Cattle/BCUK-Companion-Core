@@ -91,9 +91,13 @@ public sealed class BotEventHandlerTests : IDisposable
         /// <summary>When set, holds up finding the devices until it's set.</summary>
         public ManualResetEventSlim? Discovery { get; init; }
 
+        /// <summary>Completes once the devices have been found.</summary>
+        public TaskCompletionSource Discovered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
         public IReadOnlyCollection<string> GetDeviceKeys(IEventActionContext context)
         {
             Discovery?.Wait(TimeSpan.FromSeconds(10));
+            Discovered.TrySetResult();
             return devices;
         }
 
@@ -370,6 +374,51 @@ public sealed class BotEventHandlerTests : IDisposable
         slow.FinishOldest();
         await DrainAsync();
         Assert.Empty(later.Runs);
+    }
+
+    [Fact]
+    public async Task ADeviceLookupThatNeverFinishes_IsFailedSoLaterDeviceEventsStillRun()
+    {
+        using var stuck = new ManualResetEventSlim();
+        var redemption = new GatedAction("lamp") { Discovery = stuck };
+        var command = new GatedAction("treadmill");
+        BotEventHandler handler = CreateHandler(new CompanionTrayAppOptions
+        {
+            CreateEventActionDispatcher = () => new EventActionDispatcher(
+                () =>
+                [
+                    new EventActionMapping("Lights", [redemption]),
+                    new EventActionMapping("Hydrate", [command], EventActionTriggerKind.Command),
+                ],
+                () => new EmptyContext()),
+        });
+
+        try
+        {
+            handler.OnRedemption(client, Redemption(ackRequired: false));
+            // The command arrives later, so reaching the redemption's deadline leaves its own lookup in time.
+            clock.Advance(BotEventHandler.LookupLimit / 2);
+            handler.OnAdvancedCommand(client, Command(ackRequired: false));
+            Assert.False(await command.Started.WaitAsync(TimeSpan.FromMilliseconds(100)));
+
+            clock.Advance(BotEventHandler.LookupLimit / 2);
+
+            Assert.True(await command.Started.WaitAsync(TimeSpan.FromSeconds(5)));
+            command.FinishOldest();
+            await DrainAsync();
+            // The lookup finishing late must not run the actions after all.
+            stuck.Set();
+            await redemption.Discovered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.False(await redemption.Started.WaitAsync(TimeSpan.FromMilliseconds(200)));
+            lock (balloons)
+            {
+                Assert.Contains(balloons, b => b.Text.Contains("took too long", StringComparison.Ordinal));
+            }
+        }
+        finally
+        {
+            stuck.Set();
+        }
     }
 
     [Fact]

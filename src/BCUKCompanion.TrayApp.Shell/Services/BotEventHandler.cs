@@ -19,6 +19,14 @@ internal sealed class BotEventHandler
 
     private readonly DeviceEventScheduler _scheduler = new();
 
+    /// <summary>
+    /// How long resolving an event's actions and devices may take before the event is failed, so one stuck
+    /// lookup can't hold up every later device event. Longer than the bot's 3-minute acknowledgement timeout:
+    /// an event it has stopped waiting for is expired before then. One it is still waiting for after this long is
+    /// failed too, and so refunded.
+    /// </summary>
+    internal static readonly TimeSpan LookupLimit = TimeSpan.FromMinutes(5);
+
     /// <summary>Creates the handler for a tray app with <paramref name="options"/>; balloons go through <paramref name="showBalloon"/>.</summary>
     /// <param name="options">The host app's handlers and action dispatcher.</param>
     /// <param name="runOnUiThread">
@@ -209,12 +217,30 @@ internal sealed class BotEventHandler
 
     /// <summary>Builds the host's dispatcher and resolves the event's mapped actions with it.</summary>
     /// <param name="botEvent">The event whose actions to resolve.</param>
-    /// <returns>A task that completes with the actions, or null when there's no dispatcher or mappings don't apply to the event; it faults if the host's factory or the dispatcher does.</returns>
-    private Task<PreparedEventDispatch?> PrepareActionsAsync(BotEventArgs botEvent) =>
+    /// <returns>
+    /// A task that completes with the actions, or null when there's no dispatcher or mappings don't apply to the event;
+    /// it faults if the host's factory or the dispatcher does, or after <see cref="LookupLimit"/> without an answer.
+    /// </returns>
+    private async Task<PreparedEventDispatch?> PrepareActionsAsync(BotEventArgs botEvent)
+    {
+        if (_options.CreateEventActionDispatcher is not { } createDispatcher)
+        {
+            return null;
+        }
+
         // Off the UI thread: building the dispatcher typically loads the saved config.
-        _options.CreateEventActionDispatcher is { } createDispatcher
-            ? Task.Run(() => createDispatcher().Prepare(botEvent))
-            : Task.FromResult<PreparedEventDispatch?>(null);
+        Task<PreparedEventDispatch?> preparing = Task.Run(() => createDispatcher().Prepare(botEvent));
+        // A race rather than WaitAsync, so a TimeoutException from the preparation itself stays distinct.
+        using var stopTimer = new CancellationTokenSource();
+        Task limit = Task.Delay(LookupLimit, _timeProvider, stopTimer.Token);
+        if (await Task.WhenAny(preparing, limit).ConfigureAwait(true) != preparing)
+        {
+            throw new TimeoutException("Looking up this event's actions and devices took too long, so they weren't run.");
+        }
+
+        stopTimer.Cancel();
+        return await preparing.ConfigureAwait(true);
+    }
 
     /// <summary>The devices the prepared actions use.</summary>
     /// <param name="preparing">Resolves the event's actions.</param>

@@ -48,8 +48,8 @@ this repo.
 
    ```xml
    <ItemGroup>
-     <PackageReference Include="BCUKCompanion.Core" Version="0.24.1" />
-     <PackageReference Include="BCUKCompanion.TrayApp.Shell" Version="0.22.1" />
+     <PackageReference Include="BCUKCompanion.Core" Version="0.24.2" />
+     <PackageReference Include="BCUKCompanion.TrayApp.Shell" Version="0.22.2" />
    </ItemGroup>
    ```
 

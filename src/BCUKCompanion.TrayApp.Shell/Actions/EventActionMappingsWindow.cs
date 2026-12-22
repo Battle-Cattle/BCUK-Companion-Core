@@ -1,8 +1,10 @@
 using System.Collections.ObjectModel;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Data;
 using BCUKCompanion.Core;
 using BCUKCompanion.Core.Actions;
+using Binding = System.Windows.Data.Binding;
 using Button = System.Windows.Controls.Button;
 using ComboBox = System.Windows.Controls.ComboBox;
 using HorizontalAlignment = System.Windows.HorizontalAlignment;
@@ -127,6 +129,10 @@ public abstract class EventActionMappingsWindow<TConfig> : Window where TConfig 
         // A Func rather than a captured client because the tray app shell can swap out its
         // CompanionClient (e.g. on a bot-host change) after this window is created.
         suggestions = new MappingNameSuggestions(editor, getCompanionClient);
+
+        var label = new FrameworkElementFactory(typeof(TextBlock));
+        label.SetBinding(TextBlock.TextProperty, new Binding { Converter = new MappingLabelConverter(suggestions.LabelFor) });
+        MappingsList.ItemTemplate = new DataTemplate { VisualTree = label };
 
         SaveButton.Click += async (_, _) => await OnSaveAsync().ConfigureAwait(true);
         ShowTestResults = (report, caption) => MessageBox.Show(this, report, caption);
@@ -285,6 +291,21 @@ public abstract class EventActionMappingsWindow<TConfig> : Window where TConfig 
     {
         SuggestionNotice.Text = notice;
         SuggestionNotice.Visibility = notice.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        // A fetch has finished or been dropped, so what's known about the mapped rewards may have changed.
+        MappingsList.Items.Refresh();
+    }
+
+    /// <summary>
+    /// Redraws the mapping rows. What's known about the rewards can lapse while another window is in
+    /// front, e.g. by logging out in Settings.
+    /// </summary>
+    internal void RefreshMappingRows() => MappingsList.Items.Refresh();
+
+    /// <inheritdoc/>
+    protected override void OnActivated(EventArgs e)
+    {
+        base.OnActivated(e);
+        RefreshMappingRows();
     }
 
     /// <summary>Shows the suggestions, keeping whatever the user has typed in <see cref="RewardTitleCombo"/>.</summary>
@@ -298,6 +319,8 @@ public abstract class EventActionMappingsWindow<TConfig> : Window where TConfig 
         var typedTitle = RewardTitleCombo.Text;
         RewardTitleCombo.ItemsSource = titles;
         RewardTitleCombo.Text = typedTitle;
+        // Adding or removing a mapping can make a title shared, or stop it being shared.
+        MappingsList.Items.Refresh();
     }
 
     /// <summary>Shows the selected mapping's actions in <see cref="ActionsList"/>, or clears it when none is selected.</summary>

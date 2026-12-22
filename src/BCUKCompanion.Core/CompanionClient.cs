@@ -39,6 +39,14 @@ public sealed class CompanionClient : IDisposable
     // Loops never overlap, so an event the stream raises comes from the loop using this token.
     private string? _listeningToken;
 
+    private int _logoutCount;
+
+    /// <summary>
+    /// How many times this client has discarded its token. Whatever was fetched from the bot at a
+    /// lower count belongs to an earlier login, even if the user has since logged in again.
+    /// </summary>
+    public int LogoutCount => Volatile.Read(ref _logoutCount);
+
     /// <summary>The live event stream: subscribe to its events before calling <see cref="StartListening"/>.</summary>
     public CompanionEventStream Events { get; }
 
@@ -253,6 +261,7 @@ public sealed class CompanionClient : IDisposable
             // Token first, so a failed delete leaves the app logged in and still listening
             // rather than disconnected while holding the token.
             _tokenStore.Clear();
+            Interlocked.Increment(ref _logoutCount);
             StopListening();
         }
     }
