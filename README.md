@@ -48,8 +48,8 @@ this repo.
 
    ```xml
    <ItemGroup>
-     <PackageReference Include="BCUKCompanion.Core" Version="0.24.6" />
-     <PackageReference Include="BCUKCompanion.TrayApp.Shell" Version="0.22.6" />
+     <PackageReference Include="BCUKCompanion.Core" Version="0.25.0" />
+     <PackageReference Include="BCUKCompanion.TrayApp.Shell" Version="0.23.0" />
    </ItemGroup>
    ```
 
@@ -163,7 +163,7 @@ CompanionTrayApplication.Run(new CompanionTrayAppOptions
 ### Loops
 
 A mapping can repeat part of its actions: add **Start loop** (1-100 times),
-the actions to repeat, then **End loop**. Loops can be nested. A marker with no
+the actions to repeat, then **End loop**. Loops can be nested up to 10 deep. A marker with no
 partner, or a count out of range, is reported as a failed action and the
 actions inside run once. A loop can't span
 two mappings, and one event stops with a failure after 10,000 steps (actions

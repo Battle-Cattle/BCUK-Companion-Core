@@ -116,6 +116,38 @@ public class LoopActionTests
     }
 
     [Fact]
+    public async Task BrokenMarkersCountTowardsTheStepLimit()
+    {
+        var actions = new List<IEventAction> { Start(100), Start(100) };
+        for (var i = 0; i < 100; i++)
+        {
+            actions.Add(Start(0));
+            actions.Add(new LoopEndAction());
+        }
+
+        actions.AddRange([new LoopEndAction(), new LoopEndAction()]);
+
+        var result = await Run([.. actions]);
+
+        Assert.InRange(result.ActionResults.Count, 1, PreparedEventDispatch.MaxStepsPerRun + 1);
+    }
+
+    [Fact]
+    public async Task ALoopNestedTooDeep_FailsAndItsActionsRunOnce()
+    {
+        var depth = PreparedEventDispatch.MaxLoopDepth + 1;
+        var actions = Enumerable.Range(0, depth).Select(_ => (IEventAction)Start(1))
+            .Append(Step("a"))
+            .Concat(Enumerable.Range(0, depth).Select(_ => new LoopEndAction()))
+            .ToArray();
+
+        var result = await Run(actions);
+
+        Assert.Equal(["a"], _ran);
+        Assert.Equal("Loops can only be nested 10 deep, so this one's actions ran once.", result.FailureSummary);
+    }
+
+    [Fact]
     public async Task Cancelling_StopsTheLoop()
     {
         using var cancellation = new CancellationTokenSource();

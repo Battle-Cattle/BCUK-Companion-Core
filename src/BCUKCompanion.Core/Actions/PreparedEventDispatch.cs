@@ -13,6 +13,9 @@ public sealed class PreparedEventDispatch
     /// </summary>
     public const int MaxStepsPerRun = 10_000;
 
+    /// <summary>The most loops that repeat inside one another; a deeper one fails and its actions run once.</summary>
+    public const int MaxLoopDepth = 10;
+
     private readonly string _name;
     private readonly IReadOnlyList<IEventAction> _actions;
     private readonly IEventActionContext? _context;
@@ -105,7 +108,7 @@ public sealed class PreparedEventDispatch
         {
             if (!paired)
             {
-                run.Results.Add(new EventActionResult(marker, false, LoopStructure.MissingStartError));
+                run.Fail(marker, LoopStructure.MissingStartError);
             }
 
             return index;
@@ -115,16 +118,25 @@ public sealed class PreparedEventDispatch
         var errors = start.Validate(_context!);
         if (!paired || errors.Count > 0)
         {
-            run.Results.Add(new EventActionResult(start, false, paired ? string.Join("; ", errors) : LoopStructure.MissingEndError));
+            run.Fail(start, paired ? string.Join("; ", errors) : LoopStructure.MissingEndError);
             return index;
         }
 
+        // Bounded because each level of repeating loops is a level of recursion.
+        if (run.Depth == MaxLoopDepth)
+        {
+            run.Fail(start, $"Loops can only be nested {MaxLoopDepth} deep, so this one's actions ran once.");
+            return index;
+        }
+
+        run.Depth++;
         for (var pass = 0; pass < start.Count && run.TryStep(start); pass++)
         {
             cancellationToken.ThrowIfCancellationRequested();
             await RunRangeAsync(index + 1, partner, run, cancellationToken).ConfigureAwait(false);
         }
 
+        run.Depth--;
         return partner;
     }
 
@@ -194,6 +206,20 @@ public sealed class PreparedEventDispatch
 
         /// <summary>Whether the run hit <see cref="MaxStepsPerRun"/> and must run nothing more.</summary>
         public bool Stopped { get; private set; }
+
+        /// <summary>How many repeating loops the run is inside.</summary>
+        public int Depth { get; set; }
+
+        /// <summary>Adds a failed result for a broken loop marker, which counts as a step so a loop can't pile up failures without limit.</summary>
+        /// <param name="marker">The marker that failed.</param>
+        /// <param name="error">Why it failed.</param>
+        public void Fail(IEventAction marker, string error)
+        {
+            if (TryStep(marker))
+            {
+                Results.Add(new EventActionResult(marker, false, error));
+            }
+        }
 
         /// <summary>Counts one more step, adding a failed result the first time the limit is passed.</summary>
         /// <param name="action">The action about to run, or the start of the loop about to repeat.</param>
