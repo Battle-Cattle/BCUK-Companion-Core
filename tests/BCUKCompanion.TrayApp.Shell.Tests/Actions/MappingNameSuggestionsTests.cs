@@ -87,6 +87,28 @@ public sealed class MappingNameSuggestionsTests : IDisposable
         Assert.EndsWith("(ID aaaaaaaa-2222)", suggestions.LabelFor(second));
     }
 
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 0)]
+    public async Task LoggingOut_SaysTheLabelsAreStale_UntilFollowingIsStopped(bool stopped, int expected)
+    {
+        CompanionClient client = Client(Answering());
+        var suggestions = new MappingNameSuggestions(new EventActionMappingsEditor([]), () => client);
+        int stale = 0;
+        suggestions.LabelsStale = () => stale++;
+        if (stopped)
+        {
+            // As when the window closes before its fetch answers: the late result isn't followed.
+            suggestions.StopFollowing();
+        }
+
+        await Refresh(suggestions)!;
+        await Refresh(suggestions)!; // A second fetch doesn't follow twice.
+        client.Logout();
+
+        Assert.Equal(expected, stale);
+    }
+
     [Fact]
     public async Task LoggingOut_DropsWhatWasKnownAboutTheRewards()
     {
