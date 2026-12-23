@@ -23,7 +23,7 @@ public sealed class BotEventHandlerTests : IDisposable
 
     public void Dispose() => client.Dispose();
 
-    private readonly Microsoft.Extensions.Time.Testing.FakeTimeProvider clock = new();
+    private readonly PingCountingClock clock = new();
 
     private BotEventHandler CreateHandler(CompanionTrayAppOptions? options = null) => new(
         options ?? new CompanionTrayAppOptions { OnBotEvent = hostEvents.Enqueue },
@@ -147,6 +147,25 @@ public sealed class BotEventHandlerTests : IDisposable
         Assert.True(await gated.Started.WaitAsync(TimeSpan.FromSeconds(5)));
         gated.FinishOldest();
         await DrainAsync();
+    }
+
+    /// <summary>A fake clock that counts the waits started for a progress ping.</summary>
+    private sealed class PingCountingClock : Microsoft.Extensions.Time.Testing.FakeTimeProvider
+    {
+        private int pingWaits;
+
+        public int PingWaits => Volatile.Read(ref pingWaits);
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            ITimer timer = base.CreateTimer(callback, state, dueTime, period);
+            if (dueTime == AckProgressPinger.DefaultInterval)
+            {
+                Interlocked.Increment(ref pingWaits);
+            }
+
+            return timer;
+        }
     }
 
     private static async Task WaitForAsync(Func<bool> condition)
@@ -445,13 +464,13 @@ public sealed class BotEventHandlerTests : IDisposable
         try
         {
             handler.OnRedemption(waiting, Redemption(ackRequired: true));
-            // In small steps with a moment between them, so each progress ping is answered in time to keep the
-            // bot waiting until the lookup limit.
-            TimeSpan step = AckProgressPinger.DefaultInterval / 6;
-            for (TimeSpan waited = TimeSpan.Zero; waited < BotEventHandler.LookupLimit; waited += step)
+            // A ping at a time: the next wait is only started once the last ping's answer has been recorded, so
+            // the bot is still waiting at the lookup limit however slowly the pings run.
+            int pings = (int)(BotEventHandler.LookupLimit / AckProgressPinger.DefaultInterval);
+            for (int ping = 1; ping <= pings; ping++)
             {
-                clock.Advance(step);
-                await Task.Delay(20);
+                await WaitForAsync(() => clock.PingWaits >= ping);
+                clock.Advance(AckProgressPinger.DefaultInterval);
             }
 
             await DrainAsync();
