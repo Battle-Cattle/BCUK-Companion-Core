@@ -50,6 +50,8 @@ public sealed class CompanionClient : IDisposable
     /// <summary>
     /// Raised after this client has discarded its token, on whichever thread did so, so anything showing what was
     /// fetched with it can drop that. A subscriber that throws is traced and skipped, so it can't fail the logout.
+    /// It's raised synchronously, so a subscriber must return promptly: after <see cref="DiscardRejectedToken"/> it runs
+    /// on the event stream's notification path, where one that blocks also holds up the next connection.
     /// </summary>
     public event EventHandler<EventArgs>? LoggedOut;
 
