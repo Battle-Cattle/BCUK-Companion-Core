@@ -73,7 +73,10 @@ public sealed class CompanionTrayAppOptions
     /// dispatcher, the shell acknowledges an advanced command (<c>command.triggered</c>) from
     /// the result returned here: anything but every mapped action succeeding refunds the viewer,
     /// and so does leaving both unset, since then nothing ran the command. With a dispatcher, the
-    /// acknowledgement comes from the dispatcher's result instead.
+    /// acknowledgement comes from the dispatcher's result instead. It isn't invoked for an event
+    /// that waits for its devices and is skipped, because the bot stopped waiting for it or the
+    /// dispatcher couldn't find its devices in time: use <see cref="OnBotEvent"/> for work that
+    /// must happen for every event as it arrives.
     /// </summary>
     public Func<BotEventArgs, Task<EventDispatchResult?>>? OnBotEventAsync { get; init; }
 
