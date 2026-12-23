@@ -76,6 +76,46 @@ public class LoopActionTests
     }
 
     [Fact]
+    public async Task ALoopCannotSpanTwoMappings()
+    {
+        EventActionMapping[] mappings =
+        [
+            new("Party", [Start(3), Step("a")]),
+            new("Party", [Step("b"), new LoopEndAction()]),
+            new("Party", [Start(2), Step("c"), new LoopEndAction()]),
+        ];
+
+        var result = await new EventActionDispatcher(() => mappings, () => new NoServiceEventActionContext())
+            .DispatchAsync("Party");
+
+        Assert.Equal(["a", "b", "c", "c"], _ran);
+        Assert.Equal($"{LoopStructure.MissingEndError}; {LoopStructure.MissingStartError}", result.FailureSummary);
+    }
+
+    [Fact]
+    public async Task ARunStopsAtTheStepLimit()
+    {
+        var result = await Run(
+            Start(100), Start(100), Start(100), Step("a"), new LoopEndAction(), new LoopEndAction(), new LoopEndAction(), Step("after"));
+
+        Assert.InRange(_ran.Count, 1, PreparedEventDispatch.MaxStepsPerRun);
+        Assert.DoesNotContain("after", _ran);
+        Assert.Equal("Stopped after 10000 steps: these loops repeat too much.", result.FailureSummary);
+    }
+
+    [Fact]
+    public async Task EmptyNestedLoopsStopAtTheStepLimit()
+    {
+        var actions = Enumerable.Range(0, 6).Select(_ => (IEventAction)Start(100))
+            .Concat(Enumerable.Range(0, 6).Select(_ => new LoopEndAction()))
+            .ToArray();
+
+        var result = await Run(actions);
+
+        Assert.False(Assert.Single(result.ActionResults).Success);
+    }
+
+    [Fact]
     public async Task Cancelling_StopsTheLoop()
     {
         using var cancellation = new CancellationTokenSource();

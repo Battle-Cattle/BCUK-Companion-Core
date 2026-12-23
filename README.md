@@ -165,7 +165,9 @@ CompanionTrayApplication.Run(new CompanionTrayAppOptions
 A mapping can repeat part of its actions: add **Start loop** (1-100 times),
 the actions to repeat, then **End loop**. Loops can be nested. A marker with no
 partner, or a count out of range, is reported as a failed action and the
-actions inside run once. There's nothing to register: Core's
+actions inside run once. A loop can't span
+two mappings, and one event stops with a failure after 10,000 steps (actions
+run plus loop passes). There's nothing to register: Core's
 `EventActionTypeRegistry` already knows both kinds. An app on an older version
 shows them as unrecognized actions and runs the rest once.
 

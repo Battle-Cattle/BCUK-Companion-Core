@@ -7,20 +7,40 @@ namespace BCUKCompanion.Core.Actions;
 /// </summary>
 public sealed class PreparedEventDispatch
 {
+    /// <summary>
+    /// The most steps (actions run plus loop passes) one run takes. Nested loops multiply, so this
+    /// stops a run from holding its devices, memory or the calling thread without end.
+    /// </summary>
+    public const int MaxStepsPerRun = 10_000;
+
     private readonly string _name;
     private readonly IReadOnlyList<IEventAction> _actions;
     private readonly IEventActionContext? _context;
 
+    // The paired loop markers' positions in _actions (see LoopStructure.Pair).
+    private readonly Dictionary<int, int> _loops = [];
+
     // By action position: why its devices couldn't be read.
     private readonly Dictionary<int, string> _deviceErrors = [];
 
-    /// <summary>Creates a dispatch of <paramref name="actions"/>.</summary>
+    /// <summary>Creates a dispatch of the actions of <paramref name="mappings"/>. A loop can't span two mappings.</summary>
     /// <param name="name">The reward title or command name the results are reported under.</param>
-    /// <param name="actions">The actions to run, in order.</param>
+    /// <param name="mappings">The actions to run, in order, one list per mapping.</param>
     /// <param name="context">The context they run with; null only when there are no actions.</param>
-    internal PreparedEventDispatch(string name, IReadOnlyList<IEventAction> actions, IEventActionContext? context)
+    internal PreparedEventDispatch(string name, IReadOnlyList<IReadOnlyList<IEventAction>> mappings, IEventActionContext? context)
     {
         _name = name;
+        var actions = new List<IEventAction>();
+        foreach (var mapping in mappings)
+        {
+            foreach (var (from, to) in LoopStructure.Pair(mapping))
+            {
+                _loops[actions.Count + from] = actions.Count + to;
+            }
+
+            actions.AddRange(mapping);
+        }
+
         _actions = actions;
         _context = context;
         Devices = CollectDevices();
@@ -33,61 +53,59 @@ public sealed class PreparedEventDispatch
     /// Runs the actions in order, repeating those between a <see cref="LoopStartAction"/> and its
     /// <see cref="LoopEndAction"/>. One whose devices couldn't be read isn't run, since no device was
     /// reserved for it, and gets a failed result instead. A loop marker only gets a result when it
-    /// fails (no partner, or a bad count), and the actions it would have repeated then run once.
+    /// fails (no partner, or a bad count), and the actions it would have repeated then run once. A run
+    /// that reaches <see cref="MaxStepsPerRun"/> stops there with a failed result.
     /// </summary>
     /// <param name="cancellationToken">Passed to each action and checked before each one; cancelling stops the run and propagates.</param>
     /// <returns>A task whose result holds one result per action run (so one per pass of a loop), in order; empty when none ran.</returns>
     public async Task<EventDispatchResult> RunAsync(CancellationToken cancellationToken = default)
     {
-        var results = new List<EventActionResult>(_actions.Count);
-        await RunRangeAsync(0, _actions.Count, LoopStructure.Pair(_actions), results, cancellationToken).ConfigureAwait(false);
-        return new EventDispatchResult(_name, results);
+        var run = new RunState(_actions.Count);
+        await RunRangeAsync(0, _actions.Count, run, cancellationToken).ConfigureAwait(false);
+        return new EventDispatchResult(_name, run.Results);
     }
 
     /// <summary>Runs the actions from <paramref name="from"/> up to, not including, <paramref name="to"/>.</summary>
     /// <param name="from">The position of the first action to run.</param>
     /// <param name="to">The position to stop before.</param>
-    /// <param name="loops">The paired loop markers' positions (see <see cref="LoopStructure.Pair"/>).</param>
-    /// <param name="results">Where each result is added.</param>
+    /// <param name="run">This run's results and step count.</param>
     /// <param name="cancellationToken">The caller's cancellation.</param>
-    /// <returns>A task that completes once the actions have run.</returns>
-    private async Task RunRangeAsync(
-        int from, int to, IReadOnlyDictionary<int, int> loops, List<EventActionResult> results, CancellationToken cancellationToken)
+    /// <returns>A task that completes once the actions have run, or the run has hit its step limit.</returns>
+    private async Task RunRangeAsync(int from, int to, RunState run, CancellationToken cancellationToken)
     {
         // Sequential, not parallel: a Delay action only delays the actions queued after it.
-        for (var i = from; i < to; i++)
+        for (var i = from; i < to && !run.Stopped; i++)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var action = _actions[i];
             if (action is LoopStartAction or LoopEndAction)
             {
-                i = await RunLoopMarkerAsync(i, loops, results, cancellationToken).ConfigureAwait(false);
-                continue;
+                i = await RunLoopMarkerAsync(i, run, cancellationToken).ConfigureAwait(false);
             }
-
-            // Not null here: only a dispatch with no actions is created without a context.
-            results.Add(_deviceErrors.TryGetValue(i, out var error)
-                ? new EventActionResult(action, false, error)
-                : await ExecuteActionAsync(action, _context!, cancellationToken).ConfigureAwait(false));
+            else if (run.TryStep(action))
+            {
+                // Not null here: only a dispatch with no actions is created without a context.
+                run.Results.Add(_deviceErrors.TryGetValue(i, out var error)
+                    ? new EventActionResult(action, false, error)
+                    : await ExecuteActionAsync(action, _context!, cancellationToken).ConfigureAwait(false));
+            }
         }
     }
 
     /// <summary>Handles a loop marker: a valid, paired start runs its loop; a broken marker adds a failed result.</summary>
     /// <param name="index">The marker's position.</param>
-    /// <param name="loops">The paired loop markers' positions.</param>
-    /// <param name="results">Where each result is added.</param>
+    /// <param name="run">This run's results and step count.</param>
     /// <param name="cancellationToken">The caller's cancellation.</param>
     /// <returns>A task whose result is the position of the last action dealt with: the loop's end once it has run, else <paramref name="index"/>.</returns>
-    private async Task<int> RunLoopMarkerAsync(
-        int index, IReadOnlyDictionary<int, int> loops, List<EventActionResult> results, CancellationToken cancellationToken)
+    private async Task<int> RunLoopMarkerAsync(int index, RunState run, CancellationToken cancellationToken)
     {
         var marker = _actions[index];
-        var paired = loops.TryGetValue(index, out var partner);
+        var paired = _loops.TryGetValue(index, out var partner);
         if (marker is not LoopStartAction start)
         {
             if (!paired)
             {
-                results.Add(new EventActionResult(marker, false, LoopStructure.MissingStartError));
+                run.Results.Add(new EventActionResult(marker, false, LoopStructure.MissingStartError));
             }
 
             return index;
@@ -97,14 +115,14 @@ public sealed class PreparedEventDispatch
         var errors = start.Validate(_context!);
         if (!paired || errors.Count > 0)
         {
-            results.Add(new EventActionResult(start, false, paired ? string.Join("; ", errors) : LoopStructure.MissingEndError));
+            run.Results.Add(new EventActionResult(start, false, paired ? string.Join("; ", errors) : LoopStructure.MissingEndError));
             return index;
         }
 
-        for (var pass = 0; pass < start.Count; pass++)
+        for (var pass = 0; pass < start.Count && run.TryStep(start); pass++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            await RunRangeAsync(index + 1, partner, loops, results, cancellationToken).ConfigureAwait(false);
+            await RunRangeAsync(index + 1, partner, run, cancellationToken).ConfigureAwait(false);
         }
 
         return partner;
@@ -162,6 +180,33 @@ public sealed class PreparedEventDispatch
         catch (Exception ex)
         {
             return new EventActionResult(action, false, ex.Message);
+        }
+    }
+
+    /// <summary>One run's results and how many steps it has taken.</summary>
+    /// <param name="capacity">The number of results to make room for.</param>
+    private sealed class RunState(int capacity)
+    {
+        private int _steps;
+
+        /// <summary>The results so far, in the order the actions ran.</summary>
+        public List<EventActionResult> Results { get; } = new(capacity);
+
+        /// <summary>Whether the run hit <see cref="MaxStepsPerRun"/> and must run nothing more.</summary>
+        public bool Stopped { get; private set; }
+
+        /// <summary>Counts one more step, adding a failed result the first time the limit is passed.</summary>
+        /// <param name="action">The action about to run, or the start of the loop about to repeat.</param>
+        /// <returns>Whether the step may be taken.</returns>
+        public bool TryStep(IEventAction action)
+        {
+            if (!Stopped && ++_steps > MaxStepsPerRun)
+            {
+                Stopped = true;
+                Results.Add(new EventActionResult(action, false, $"Stopped after {MaxStepsPerRun} steps: these loops repeat too much."));
+            }
+
+            return !Stopped;
         }
     }
 }

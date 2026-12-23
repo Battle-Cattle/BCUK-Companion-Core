@@ -83,7 +83,7 @@ public sealed class EventActionDispatcher(
     /// <param name="cancellationToken">Passed to each action and checked before each one; cancelling stops the run and propagates.</param>
     /// <returns>A task whose result holds one result per action run, in order.</returns>
     public Task<EventDispatchResult> DispatchAsync(EventActionMapping mapping, CancellationToken cancellationToken = default)
-        => Bind(mapping.RewardTitle, mapping.Actions, null).RunAsync(cancellationToken);
+        => Bind(mapping.RewardTitle, [mapping.Actions], null).RunAsync(cancellationToken);
 
     /// <summary>
     /// The mappings an event selects (see <see cref="Prepare"/>): those holding
@@ -111,23 +111,23 @@ public sealed class EventActionDispatcher(
     /// <param name="name">The reward title or command name, matched case-insensitively.</param>
     /// <param name="kind">Which kind of mapping to match.</param>
     /// <param name="rewardId">The reward id to match first; null or empty to match by name only.</param>
-    /// <returns>The matching mappings' actions, in order.</returns>
-    private List<IEventAction> Match(string name, EventActionTriggerKind kind, string? rewardId)
-        => SelectMappings(mappingsProvider(), name, kind, rewardId).SelectMany(m => m.Actions).ToList();
+    /// <returns>Each matching mapping's actions, in order.</returns>
+    private List<IReadOnlyList<IEventAction>> Match(string name, EventActionTriggerKind kind, string? rewardId)
+        => SelectMappings(mappingsProvider(), name, kind, rewardId).Select(m => m.Actions).ToList();
 
-    /// <summary>Pairs <paramref name="actions"/> with the context they run in.</summary>
+    /// <summary>Pairs the actions of <paramref name="mappings"/> with the context they run in.</summary>
     /// <param name="name">The name the results are reported under.</param>
-    /// <param name="actions">The actions to run.</param>
+    /// <param name="mappings">The actions to run, one list per mapping.</param>
     /// <param name="botEvent">The event to expose to the actions; null for a test run.</param>
     /// <returns>The prepared dispatch; the context is only built when there are actions.</returns>
-    private PreparedEventDispatch Bind(string name, IReadOnlyList<IEventAction> actions, BotEventArgs? botEvent)
+    private PreparedEventDispatch Bind(string name, IReadOnlyList<IReadOnlyList<IEventAction>> mappings, BotEventArgs? botEvent)
     {
-        if (actions.Count == 0)
+        if (mappings.All(actions => actions.Count == 0))
         {
-            return new PreparedEventDispatch(name, actions, null);
+            return new PreparedEventDispatch(name, mappings, null);
         }
 
         var context = botEvent is null ? contextProvider() : new BotEventActionContext(botEvent, contextProvider());
-        return new PreparedEventDispatch(name, actions, context);
+        return new PreparedEventDispatch(name, mappings, context);
     }
 }
