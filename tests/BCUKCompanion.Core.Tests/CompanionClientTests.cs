@@ -150,6 +150,20 @@ public class CompanionClientTests
     }
 
     [Fact]
+    public async Task LogoutAsync_SendsTheRevokeBeforeRaisingLoggedOut()
+    {
+        var handler = new FakeHttpMessageHandler(System.Net.HttpStatusCode.OK, """{"ok":true}""");
+        using var client = new CompanionClient(new Uri("https://bot.example.com"), new FakeTokenStore(), new HttpClient(handler));
+        bool sent = false;
+        client.LoggedOut += (_, _) => sent = handler.LastRequest is not null;
+        client.SetManualToken("abc123");
+
+        await client.LogoutAsync();
+
+        Assert.True(sent);
+    }
+
+    [Fact]
     public async Task LogoutAsyncClearsTheTokenAndRevokesItOnTheBot()
     {
         var tokenStore = new FakeTokenStore();

@@ -337,9 +337,12 @@ public sealed class CompanionClient : IDisposable
             DiscardTokenAndStop();
         }
 
+        // The revoke starts first, so a LoggedOut subscriber that's slow or blocks can't hold it back.
+        Task<LogoutResult> revoke = token is null
+            ? Task.FromResult(LogoutResult.NoToken)
+            : _api.RevokeTokenAsync(token, cancellationToken);
         RaiseLoggedOut();
-
-        return token is null ? Task.FromResult(LogoutResult.NoToken) : _api.RevokeTokenAsync(token, cancellationToken);
+        return revoke;
     }
 
     /// <summary>

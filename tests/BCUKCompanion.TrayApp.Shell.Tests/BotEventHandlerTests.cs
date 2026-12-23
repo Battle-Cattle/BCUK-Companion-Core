@@ -444,6 +444,10 @@ public sealed class BotEventHandlerTests : IDisposable
             handler.OnRedemption(client, Redemption(ackRequired: false));
             clock.Advance(BotEventHandler.LookupLimit);
             await DrainAsync();
+            // The lookup finishing late must not reach the host either.
+            stuck.Set();
+            await handler.AbandonedLookup.WaitAsync(TimeSpan.FromSeconds(5));
+            await DrainAsync();
 
             Assert.Empty(hosted);
             lock (balloons)
