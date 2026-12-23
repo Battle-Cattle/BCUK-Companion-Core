@@ -10,7 +10,7 @@ namespace BCUKCompanion.TrayApp.Updates;
 /// <param name="Outcome">One of the <see cref="UpdateAttempt"/> outcome constants.</param>
 /// <param name="WorkDir">The attempt's work folder, which keeps the logs and backup when it failed.</param>
 /// <param name="Reported">Whether the app has already told the user about this attempt.</param>
-/// <param name="UnpackFailures">How many times in a row this version couldn't be unpacked; 0 when that isn't why it failed.</param>
+/// <param name="UnpackFailures">How many times in a row this version couldn't be unpacked, 0 when that isn't why it failed; 1 leaves one unattended retry, which a hand-off to the swap script uses up by raising it to 2.</param>
 internal sealed record UpdateAttempt(
     [property: JsonPropertyName("version")] string Version,
     [property: JsonPropertyName("outcome")] string Outcome,

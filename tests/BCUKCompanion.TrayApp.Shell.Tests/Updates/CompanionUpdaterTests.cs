@@ -160,6 +160,21 @@ public sealed class CompanionUpdaterTests : IDisposable
         Assert.Single(installs);
     }
 
+    [Fact]
+    public async Task AManualUnpackFailureAfterAHandOff_DoesNotRestoreTheExtraAttempt()
+    {
+        RecordAttempt("""{"version":"1.1.0","outcome":"prepareFailed","reported":true,"unpackFailures":1}""");
+        await CreateUpdater(new GatedHandler(HttpStatusCode.OK, ReleaseJson("v1.1.0"))).RunAsync(interactive: false);
+        ui.ConfirmAnswer = true;
+        var failure = new UpdateUnpackException("Couldn't unpack.", new IOException("Locked."));
+        await CreateUpdater(new GatedHandler(HttpStatusCode.OK, ReleaseJson("v1.1.0")), installError: failure).RunAsync(interactive: true);
+
+        await CreateUpdater(new GatedHandler(HttpStatusCode.OK, ReleaseJson("v1.1.0"))).RunAsync(interactive: false);
+
+        // The launch hand-off and the manual click; nothing from the last launch.
+        Assert.Equal(2, installs.Count);
+    }
+
     // A failed copy says something about the install itself, so only a failed preparation is forgotten.
     [Theory]
     [InlineData("prepareFailed", 2)]

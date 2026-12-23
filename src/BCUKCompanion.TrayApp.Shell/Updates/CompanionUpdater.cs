@@ -232,7 +232,8 @@ internal sealed class CompanionUpdater
     {
         if (attempts.Read() is { UnpackFailures: 1 } attempt && attempt.Version == version)
         {
-            attempts.Write(attempt with { UnpackFailures = 0 });
+            // Past 1, so a later unpack failure can't count back up to an unused retry.
+            attempts.Write(attempt with { UnpackFailures = 2 });
         }
     }
 
