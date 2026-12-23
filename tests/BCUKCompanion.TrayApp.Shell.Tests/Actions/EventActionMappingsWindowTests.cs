@@ -82,7 +82,8 @@ public sealed class EventActionMappingsWindowTests : IDisposable
         {
             if (seconds is not null)
             {
-                WpfTest.All<TextBox>(window).Single().Text = seconds;
+                // Each editor's controls are in the dialog; only the selected category's panel is visible.
+                WpfTest.All<TextBox>(window).Single(box => ((FrameworkElement)box.Parent).Visibility == Visibility.Visible).Text = seconds;
                 WpfTest.Click(window, "OK");
             }
         });
