@@ -26,10 +26,10 @@ internal sealed class UpdateInstaller(
     internal Func<string> NewAttemptStamp { get; init; } = () =>
         $"{DateTime.UtcNow.ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture)}-{Guid.NewGuid().ToString("N")[..8]}";
 
-    /// <summary>Downloads <paramref name="update"/> and starts the script that swaps it in, without a cancellation token (see the other overload).</summary>
+    /// <summary>Downloads <paramref name="update"/> and starts the script that swaps it in, with nothing to do first (see the other overload).</summary>
     /// <param name="update">The release to download and install.</param>
     /// <returns>A task that completes once the swap script has been started.</returns>
-    public Task PrepareAndLaunchAsync(AvailableUpdate update) => PrepareAndLaunchAsync(update, CancellationToken.None);
+    public Task PrepareAndLaunchAsync(AvailableUpdate update) => PrepareAndLaunchAsync(update, static () => { });
 
     /// <summary>
     /// Downloads and extracts <paramref name="update"/>, then starts the script that swaps it in
@@ -39,9 +39,10 @@ internal sealed class UpdateInstaller(
     /// before the script has started deletes the attempt's work folder, so downloads don't pile up.
     /// </summary>
     /// <param name="update">The release to download and install.</param>
+    /// <param name="beforeLaunch">Runs once everything is ready, just before the script starts; if it throws, the script isn't started.</param>
     /// <param name="cancellationToken">Cancels the download and extraction.</param>
     /// <returns>A task that completes once the swap script has been started.</returns>
-    public async Task PrepareAndLaunchAsync(AvailableUpdate update, CancellationToken cancellationToken)
+    public async Task PrepareAndLaunchAsync(AvailableUpdate update, Action beforeLaunch, CancellationToken cancellationToken = default)
     {
         string installDir = AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar);
         string exePath = Environment.ProcessPath ?? throw new InvalidOperationException("Can't determine the running executable's path.");
@@ -65,7 +66,7 @@ internal sealed class UpdateInstaller(
 
         try
         {
-            await StageAndLaunchAsync(update, request, cancellationToken).ConfigureAwait(false);
+            await StageAndLaunchAsync(update, request, beforeLaunch, cancellationToken).ConfigureAwait(false);
         }
         catch
         {
@@ -78,9 +79,11 @@ internal sealed class UpdateInstaller(
     /// <summary>Downloads and extracts <paramref name="update"/> into the work folder, then starts the swap script.</summary>
     /// <param name="update">The release to download and install.</param>
     /// <param name="request">The folders and executable the script works with.</param>
+    /// <param name="beforeLaunch">Runs just before the script starts.</param>
     /// <param name="cancellationToken">Cancels the download and extraction.</param>
     /// <returns>A task that completes once the swap script has been started.</returns>
-    private async Task StageAndLaunchAsync(AvailableUpdate update, ApplyUpdateRequest request, CancellationToken cancellationToken)
+    private async Task StageAndLaunchAsync(
+        AvailableUpdate update, ApplyUpdateRequest request, Action beforeLaunch, CancellationToken cancellationToken)
     {
         string workDir = request.WorkDir;
         string stagingDir = request.Source;
@@ -105,6 +108,7 @@ internal sealed class UpdateInstaller(
             startInfo.ArgumentList.Add(arg);
         }
 
+        beforeLaunch();
         StartProcess(startInfo);
     }
 

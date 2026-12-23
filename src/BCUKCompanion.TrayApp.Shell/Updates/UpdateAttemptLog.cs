@@ -97,15 +97,18 @@ internal sealed class UpdateAttemptLog
 
     /// <summary>Saves <paramref name="attempt"/> as the last attempt, best-effort.</summary>
     /// <param name="attempt">The attempt to record.</param>
-    public void Write(UpdateAttempt attempt)
+    /// <returns>True when it was saved.</returns>
+    public bool Write(UpdateAttempt attempt)
     {
         try
         {
             AtomicFile.WriteAllText(Path, JsonSerializer.Serialize(attempt));
+            return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // Best-effort: the worst case is the same balloon again next launch.
+            // Best-effort: the caller decides whether carrying on without the record matters.
+            return false;
         }
     }
 }

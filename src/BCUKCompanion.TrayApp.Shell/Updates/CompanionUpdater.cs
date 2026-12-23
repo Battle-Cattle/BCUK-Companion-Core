@@ -15,7 +15,7 @@ namespace BCUKCompanion.TrayApp.Updates;
 internal sealed class CompanionUpdater
 {
     private readonly GitHubReleaseUpdateChecker checker;
-    private readonly Func<AvailableUpdate, Task> install;
+    private readonly Func<AvailableUpdate, Action, Task> install;
     private readonly string displayName;
     private readonly IUpdateUi ui;
     private readonly UpdateAttemptLog attempts;
@@ -46,21 +46,30 @@ internal sealed class CompanionUpdater
         GitHubReleaseUpdateChecker checker, string displayName, string dataFolderName, IUpdateUi ui, Func<bool> relaunchMinimized)
         : this(
             checker,
-            new UpdateInstaller(checker, dataFolderName, AppPaths.UpdateResultFile, relaunchMinimized).PrepareAndLaunchAsync,
+            Installing(new UpdateInstaller(checker, dataFolderName, AppPaths.UpdateResultFile, relaunchMinimized)),
             displayName,
             ui,
             new UpdateAttemptLog(AppPaths.UpdateResultFile))
     {
     }
 
+    /// <summary>The install step the updater runs, on <paramref name="installer"/>.</summary>
+    /// <param name="installer">Downloads a release and starts the swap script.</param>
+    /// <returns>A function that installs a release, running the given action just before the script starts.</returns>
+    private static Func<AvailableUpdate, Action, Task> Installing(UpdateInstaller installer) =>
+        (update, beforeLaunch) => installer.PrepareAndLaunchAsync(update, beforeLaunch);
+
     /// <summary>Creates an updater with the given installer and UI, so tests can stand in for both.</summary>
     /// <param name="checker">Finds releases; its <see cref="GitHubReleaseUpdateChecker.CurrentVersion"/> decides whether this build updates itself.</param>
-    /// <param name="install">Downloads a release and starts the script that swaps it in; throws if it can't.</param>
+    /// <param name="install">
+    /// Downloads a release and starts the script that swaps it in, running the given action just before it
+    /// starts the script; throws if it can't, or if that action does.
+    /// </param>
     /// <param name="displayName">The app's name, for messages.</param>
     /// <param name="ui">Shows messages and balloons, asks questions and shuts the app down.</param>
     /// <param name="attempts">Where the update script recorded how its last run went.</param>
     internal CompanionUpdater(
-        GitHubReleaseUpdateChecker checker, Func<AvailableUpdate, Task> install, string displayName, IUpdateUi ui, UpdateAttemptLog attempts)
+        GitHubReleaseUpdateChecker checker, Func<AvailableUpdate, Action, Task> install, string displayName, IUpdateUi ui, UpdateAttemptLog attempts)
     {
         this.checker = checker;
         this.install = install;
@@ -208,32 +217,37 @@ internal sealed class CompanionUpdater
     private async Task InstallAsync(AvailableUpdate update, bool interactive)
     {
         ui.ShowBalloon($"Updating {displayName}", $"Downloading v{update.Version}. The app will restart when it's ready.");
+        string version = update.Version.ToString(3);
         try
         {
-            await install(update);
+            await install(update, () => SpendRetry(version, interactive));
         }
         catch (Exception ex)
         {
-            RecordInstallFailure(update.Version.ToString(3), ex, interactive);
+            RecordInstallFailure(version, ex, interactive);
             ReportInstallFailure(update, ex, interactive);
             return;
         }
 
-        SpendRetry(update.Version.ToString(3));
         ui.Shutdown();
     }
 
     /// <summary>
-    /// Uses up the extra unpack attempt once an update reaches the swap script, so a script that
-    /// can't save its result doesn't leave the version free to install unattended again.
+    /// Uses up the extra unpack attempt just before an update is handed to the swap script, so a script
+    /// that can't save its result doesn't leave the version free to install unattended again. Done before
+    /// the script starts, so no file work sits between that and the shutdown it's waiting for.
     /// </summary>
-    /// <param name="version">The version handed to the script, e.g. <c>1.2.0</c>.</param>
-    private void SpendRetry(string version)
+    /// <param name="version">The version about to be handed to the script, e.g. <c>1.2.0</c>.</param>
+    /// <param name="interactive">True when the user asked for the install, which then goes ahead even if the record can't be saved.</param>
+    /// <exception cref="IOException">The record couldn't be saved on an unattended install.</exception>
+    private void SpendRetry(string version, bool interactive)
     {
-        if (attempts.Read() is { UnpackFailures: 1 } attempt && attempt.Version == version)
-        {
+        if (attempts.Read() is { UnpackFailures: 1 } attempt && attempt.Version == version
             // Past 1, so a later unpack failure can't count back up to an unused retry.
-            attempts.Write(attempt with { UnpackFailures = 2 });
+            && !attempts.Write(attempt with { UnpackFailures = 2 })
+            && !interactive)
+        {
+            throw new IOException("Couldn't record the attempt, so the update wasn't started.");
         }
     }
 
@@ -241,7 +255,8 @@ internal sealed class CompanionUpdater
     /// Updates the attempt record after a failed preparation. A record of what the swap script did with
     /// this version is kept, so a failed copy still stops unattended retries. A failure that won't fix itself is
     /// recorded so the launch check doesn't retry it on every start; a transient one from a menu
-    /// click forgets an earlier such record, so the launch check tries again.
+    /// click forgets an earlier such record, so the launch check tries again, unless that record says the
+    /// extra unpack attempt is used up.
     /// </summary>
     /// <param name="version">The version that failed, e.g. <c>1.2.0</c>.</param>
     /// <param name="ex">Why it failed.</param>
@@ -256,14 +271,32 @@ internal sealed class CompanionUpdater
 
         if (!IsTransient(ex))
         {
-            int unpackFailures = ex is UpdateUnpackException ? (last?.UnpackFailures ?? 0) + 1 : 0;
             // Reported: true, as the caller tells the user at once.
-            attempts.Write(new UpdateAttempt(version, UpdateAttempt.PrepareFailed, Reported: true, UnpackFailures: unpackFailures));
+            attempts.Write(new UpdateAttempt(
+                version, UpdateAttempt.PrepareFailed, Reported: true, UnpackFailures: CountUnpackFailures(last, ex)));
         }
-        else if (interactive && last is not null)
+        else if (interactive && last is { UnpackFailures: < 2 })
         {
             attempts.Clear();
         }
+    }
+
+    /// <summary>The <see cref="UpdateAttempt.UnpackFailures"/> to record for a failure that won't fix itself.</summary>
+    /// <param name="last">The earlier record of this version, if any.</param>
+    /// <param name="ex">Why it failed this time.</param>
+    /// <returns>
+    /// One more than before for an unpack failure. Otherwise 0, except that a used-up extra attempt stays used,
+    /// so a later unpack failure can't grant it again.
+    /// </returns>
+    private static int CountUnpackFailures(UpdateAttempt? last, Exception ex)
+    {
+        int before = last?.UnpackFailures ?? 0;
+        if (ex is UpdateUnpackException)
+        {
+            return before + 1;
+        }
+
+        return before >= 2 ? before : 0;
     }
 
     /// <summary>

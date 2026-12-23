@@ -117,14 +117,16 @@ public sealed class UpdateInstallerTests : IDisposable
             new Uri("https://example.test/release"),
             new Uri("https://example.test/update.zip.sha256"));
         System.Diagnostics.ProcessStartInfo? started = null;
+        bool startedBeforeHook = true;
 
         try
         {
             await new UpdateInstaller(checker, dataFolderName, @"C:\data\update-result.json", () => minimized)
             {
                 StartProcess = info => started = info,
-            }.PrepareAndLaunchAsync(update);
+            }.PrepareAndLaunchAsync(update, () => startedBeforeHook = started is not null);
 
+            Assert.False(startedBeforeHook);
             Assert.NotNull(started);
             Assert.Equal("powershell.exe", started.FileName);
             Assert.False(started.UseShellExecute);
