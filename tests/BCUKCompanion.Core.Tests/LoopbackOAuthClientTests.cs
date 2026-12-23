@@ -119,6 +119,27 @@ public class LoopbackOAuthClientTests
         Assert.Throws<CompanionAuthException>(() => LoopbackOAuthClient.ParseTokenResponse(body));
     }
 
+    [Theory]
+    [InlineData("""["error"]""")]
+    [InlineData("\"error\"")]
+    [InlineData("""{"error":{"code":"x","message":"y"}}""")]
+    [InlineData("""{"error":500}""")]
+    [InlineData("""{"error":false}""")]
+    [InlineData("<html>Bad gateway</html>")]
+    public void ExchangeFailure_NamesTheStatusWhenTheBodyHasNoErrorString(string body)
+    {
+        CompanionAuthException failure = LoopbackOAuthClient.ExchangeFailure(body, 502);
+
+        Assert.Equal("Token exchange failed with status 502.", failure.Message);
+        Assert.Equal(502, failure.StatusCode);
+    }
+
+    [Fact]
+    public void ExchangeFailure_UsesTheBodysErrorString()
+    {
+        Assert.Equal("Code expired.", LoopbackOAuthClient.ExchangeFailure("""{"error":"Code expired."}""", 400).Message);
+    }
+
     [Fact]
     public void ParseTokenResponse_ReturnsTheToken()
     {

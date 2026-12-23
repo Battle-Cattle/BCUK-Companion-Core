@@ -48,10 +48,10 @@ public sealed class CompanionClient : IDisposable
     public int LogoutCount => Volatile.Read(ref _logoutCount);
 
     /// <summary>
-    /// Raised after this client has discarded its token, on whichever thread did so, so anything showing what was
-    /// fetched with it can drop that. A subscriber that throws is traced and skipped, so it can't fail the logout.
-    /// It's raised synchronously, so a subscriber must return promptly: after <see cref="DiscardRejectedToken"/> it runs
-    /// on the event stream's notification path, where one that blocks also holds up the next connection.
+    /// Raised after this client has discarded its token, so anything showing what was fetched with it can drop
+    /// that. <see cref="Logout"/> raises it on the calling thread before returning. <see cref="LogoutAsync"/> and
+    /// <see cref="DiscardRejectedToken"/> raise it on a thread-pool thread, possibly after they've returned, so a
+    /// slow subscriber can't hold them or the next connection up. A subscriber that throws is traced and skipped.
     /// </summary>
     public event EventHandler<EventArgs>? LoggedOut;
 
@@ -268,7 +268,13 @@ public sealed class CompanionClient : IDisposable
         RaiseLoggedOut();
     }
 
-    /// <summary>Raises <see cref="LoggedOut"/>, isolating each subscriber so revoking the token still happens after one throws.</summary>
+    /// <summary>Test seam: the most recent background raise of <see cref="LoggedOut"/>, completed once its subscribers have returned.</summary>
+    internal Task LoggedOutDispatch { get; private set; } = Task.CompletedTask;
+
+    /// <summary>Raises <see cref="LoggedOut"/> on a thread-pool thread, keeping its subscribers off the caller's path.</summary>
+    private void RaiseLoggedOutInBackground() => LoggedOutDispatch = Task.Run(RaiseLoggedOut);
+
+    /// <summary>Raises <see cref="LoggedOut"/>, isolating each subscriber so the others still run after one throws.</summary>
     private void RaiseLoggedOut() =>
         SubscriberInvoker.Raise(
             LoggedOut, this, EventArgs.Empty, ex => System.Diagnostics.Trace.TraceError("A LoggedOut subscriber threw: {0}", ex));
@@ -315,7 +321,7 @@ public sealed class CompanionClient : IDisposable
             DiscardTokenAndStop();
         }
 
-        RaiseLoggedOut();
+        RaiseLoggedOutInBackground();
         return true;
     }
 
@@ -339,11 +345,11 @@ public sealed class CompanionClient : IDisposable
             DiscardTokenAndStop();
         }
 
-        // The revoke starts first, so a LoggedOut subscriber that's slow or blocks can't hold it back.
+        // The revoke starts first, so it's already on its way when subscribers hear of the logout.
         Task<LogoutResult> revoke = token is null
             ? Task.FromResult(LogoutResult.NoToken)
             : _api.RevokeTokenAsync(token, cancellationToken);
-        RaiseLoggedOut();
+        RaiseLoggedOutInBackground();
         return revoke;
     }
 

@@ -131,6 +131,7 @@ public class CompanionClientTests
 
         client.SetManualToken("def456");
         await client.LogoutAsync();
+        await client.LoggedOutDispatch;
         Assert.Equal(2, raised);
     }
 
@@ -145,6 +146,7 @@ public class CompanionClientTests
         client.SetManualToken("abc123");
 
         Assert.Equal(LogoutResult.Revoked, await client.LogoutAsync());
+        await client.LoggedOutDispatch;
 
         Assert.Equal(1, reached);
     }
@@ -159,8 +161,49 @@ public class CompanionClientTests
         client.SetManualToken("abc123");
 
         await client.LogoutAsync();
+        await client.LoggedOutDispatch;
 
         Assert.True(sent);
+    }
+
+    [Fact]
+    public async Task ABlockingLoggedOutSubscriber_DoesNotHoldUpLogoutAsync()
+    {
+        var handler = new FakeHttpMessageHandler(System.Net.HttpStatusCode.OK, """{"ok":true}""");
+        using var client = new CompanionClient(new Uri("https://bot.example.com"), new FakeTokenStore(), new HttpClient(handler));
+        using var release = new ManualResetEventSlim();
+        client.LoggedOut += (_, _) => release.Wait(TimeSpan.FromSeconds(30));
+        client.SetManualToken("abc123");
+
+        // Run apart from the test, so a synchronous raise fails here instead of just taking 30 seconds.
+        Task<LogoutResult> logout = Task.Run(() => client.LogoutAsync());
+
+        Assert.Equal(LogoutResult.Revoked, await logout.WaitAsync(TimeSpan.FromSeconds(10)));
+        release.Set();
+        await client.LoggedOutDispatch;
+    }
+
+    [Fact]
+    public async Task ABlockingLoggedOutSubscriber_DoesNotHoldUpDiscardingARejectedToken()
+    {
+        var connected = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using CompanionClient client = CreateClient(new FakeTokenStore());
+        client.ListenLoopOverride = (_, token) =>
+        {
+            connected.TrySetResult();
+            return Task.Delay(Timeout.Infinite, token);
+        };
+        using var release = new ManualResetEventSlim();
+        client.LoggedOut += (_, _) => release.Wait(TimeSpan.FromSeconds(30));
+        client.SetManualToken("abc123");
+        client.StartListening();
+        await connected.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Task<bool> discard = Task.Run(client.DiscardRejectedToken);
+
+        Assert.True(await discard.WaitAsync(TimeSpan.FromSeconds(10)));
+        release.Set();
+        await client.LoggedOutDispatch;
     }
 
     [Fact]

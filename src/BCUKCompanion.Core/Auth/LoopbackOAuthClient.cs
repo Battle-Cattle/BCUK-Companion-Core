@@ -132,8 +132,7 @@ public sealed class LoopbackOAuthClient
 
         if (!response.IsSuccessStatusCode)
         {
-            string message = TryExtractError(body) ?? $"Token exchange failed with status {(int)response.StatusCode}.";
-            throw new CompanionAuthException(message, (int)response.StatusCode);
+            throw ExchangeFailure(body, (int)response.StatusCode);
         }
 
         return ParseTokenResponse(body);
@@ -171,24 +170,10 @@ public sealed class LoopbackOAuthClient
         return token;
     }
 
-    /// <summary>Reads the <c>error</c> field from an error response's JSON body, or null if the body isn't JSON or has none.</summary>
+    /// <summary>The exception for a token exchange the bot answered with a non-success status.</summary>
     /// <param name="body">The response body text.</param>
-    /// <returns>The <c>error</c> string, or null when the body isn't JSON or has no <c>error</c> field.</returns>
-    private static string? TryExtractError(string body)
-    {
-        try
-        {
-            using JsonDocument document = JsonDocument.Parse(body);
-            if (document.RootElement.TryGetProperty("error", out JsonElement errorElement))
-            {
-                return errorElement.GetString();
-            }
-        }
-        catch (JsonException)
-        {
-            // Not JSON — fall through to the generic message.
-        }
-
-        return null;
-    }
+    /// <param name="statusCode">The response's HTTP status code.</param>
+    /// <returns>An exception carrying the body's <c>error</c> string, or a message naming the status when it has none.</returns>
+    internal static CompanionAuthException ExchangeFailure(string body, int statusCode) =>
+        new(JsonHelpers.TryGetString(body, "error") ?? $"Token exchange failed with status {statusCode}.", statusCode);
 }
