@@ -41,7 +41,11 @@ internal sealed class MappingTestRunner
             // mappings and context builders run outside EventActionDispatcher's own per-action
             // try/catch, and a subclass's Describe() override is equally unguarded) would
             // otherwise crash the process instead of just failing this one test run.
-            result = await _dispatcher.DispatchAsync(mapping, cancellationToken).ConfigureAwait(true);
+            var prepared = _dispatcher.PrepareMapping(mapping);
+
+            // Off the UI thread, as a live event runs: a long loop of actions that complete
+            // synchronously would otherwise stop the window from closing, which cancels the run.
+            result = await Task.Run(() => prepared.RunAsync(cancellationToken), cancellationToken).ConfigureAwait(true);
 
             if (result.ActionResults.Count == 0)
             {

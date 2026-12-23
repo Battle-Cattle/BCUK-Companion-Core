@@ -83,7 +83,16 @@ public sealed class EventActionDispatcher(
     /// <param name="cancellationToken">Passed to each action and checked before each one; cancelling stops the run and propagates.</param>
     /// <returns>A task whose result holds one result per action run, in order.</returns>
     public Task<EventDispatchResult> DispatchAsync(EventActionMapping mapping, CancellationToken cancellationToken = default)
-        => Bind(mapping.RewardTitle, [mapping.Actions], null).RunAsync(cancellationToken);
+        => PrepareMapping(mapping).RunAsync(cancellationToken);
+
+    /// <summary>
+    /// Resolves one mapping's actions without running them, so a caller can build the context on one
+    /// thread and run them on another (see <see cref="Prepare(BotEventArgs)"/>).
+    /// </summary>
+    /// <param name="mapping">The mapping whose actions to run.</param>
+    /// <returns>The mapping's actions and the devices they use.</returns>
+    public PreparedEventDispatch PrepareMapping(EventActionMapping mapping)
+        => Bind(mapping.RewardTitle, [mapping.Actions], null);
 
     /// <summary>
     /// The mappings an event selects (see <see cref="Prepare"/>): those holding
