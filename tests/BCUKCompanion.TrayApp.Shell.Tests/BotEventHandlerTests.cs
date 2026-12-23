@@ -439,10 +439,21 @@ public sealed class BotEventHandlerTests : IDisposable
                 () => new EmptyContext()),
         });
 
+        // A bot that extends its timeout on every progress ping, so the event waits out the whole lookup limit.
+        var extending = new RecordingHttpHandler(body: """{"ok":true,"resolved":true,"extended":true}""");
+        using var waiting = new CompanionClient(new Uri("https://bot.example/"), new MemoryTokenStore("token"), new HttpClient(extending));
         try
         {
-            handler.OnRedemption(client, Redemption(ackRequired: false));
-            clock.Advance(BotEventHandler.LookupLimit);
+            handler.OnRedemption(waiting, Redemption(ackRequired: true));
+            // In small steps with a moment between them, so each progress ping is answered in time to keep the
+            // bot waiting until the lookup limit.
+            TimeSpan step = AckProgressPinger.DefaultInterval / 6;
+            for (TimeSpan waited = TimeSpan.Zero; waited < BotEventHandler.LookupLimit; waited += step)
+            {
+                clock.Advance(step);
+                await Task.Delay(20);
+            }
+
             await DrainAsync();
             // The lookup finishing late must not reach the host either.
             stuck.Set();
@@ -450,6 +461,12 @@ public sealed class BotEventHandlerTests : IDisposable
             await DrainAsync();
 
             Assert.Empty(hosted);
+            var ack = Assert.Single(extending.Requests, r => r.Path == "/api/companion/rewards/ack");
+            AssertAck(
+                ack.Body!.Value,
+                "r-1",
+                ok: false,
+                error: "Looking up this event's actions and devices took too long, so they weren't run.");
             lock (balloons)
             {
                 Assert.Contains(balloons, b => b.Text.Contains("took too long", StringComparison.Ordinal));
