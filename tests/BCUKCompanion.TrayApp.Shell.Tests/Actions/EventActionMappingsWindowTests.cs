@@ -332,6 +332,8 @@ public sealed class EventActionMappingsWindowTests : IDisposable
             window.Click("Test");
 
             window.Click("Test");
+            // The run is on a worker thread, so give it time to reach the first action.
+            await WpfTest.WaitUntil(() => first.Runs > 0);
             Assert.Equal(1, first.Runs);
             foreach (var label in new[] { "Test", "Save", "Add Mapping", "Remove Mapping", "Add Action", "Edit Action", "Remove Action" })
             {

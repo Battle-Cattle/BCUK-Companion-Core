@@ -39,7 +39,7 @@ public sealed class MappingTestRunnerTests
     }
 
     /// <summary>An action that blocks its thread, without yielding, until released.</summary>
-    private sealed class BlockingAction(ManualResetEventSlim release) : IEventAction
+    private sealed class BlockingAction(TaskCompletionSource started, ManualResetEventSlim release) : IEventAction
     {
         public string Kind => "blocking";
 
@@ -47,20 +47,25 @@ public sealed class MappingTestRunnerTests
 
         public IReadOnlyList<string> Validate(IEventActionContext context) => [];
 
-        public Task<bool> ExecuteAsync(IEventActionContext context, CancellationToken cancellationToken) =>
-            Task.FromResult(release.Wait(TimeSpan.FromSeconds(5)));
+        public Task<bool> ExecuteAsync(IEventActionContext context, CancellationToken cancellationToken)
+        {
+            started.TrySetResult();
+            return Task.FromResult(release.Wait(TimeSpan.FromSeconds(5)));
+        }
     }
 
     [Fact]
     public async Task ASynchronousLoop_LeavesTheCallerFreeToCancelIt()
     {
         using var release = new ManualResetEventSlim();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var cancellation = new CancellationTokenSource();
         var mapping = new EventActionMapping(
-            "Lights", [new LoopStartAction { Count = 100 }, new BlockingAction(release), new LoopEndAction()]);
+            "Lights", [new LoopStartAction { Count = 2 }, new BlockingAction(started, release), new LoopEndAction()]);
 
         Task<MappingTestOutcome> running = Runner(mapping).RunAsync(mapping, cancellation.Token);
 
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.False(running.IsCompleted);
         cancellation.Cancel();
         release.Set();
