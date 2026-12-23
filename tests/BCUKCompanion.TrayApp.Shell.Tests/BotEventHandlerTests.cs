@@ -23,7 +23,7 @@ public sealed class BotEventHandlerTests : IDisposable
 
     public void Dispose() => client.Dispose();
 
-    private readonly Microsoft.Extensions.Time.Testing.FakeTimeProvider clock = new();
+    private readonly PingCountingClock clock = new();
 
     private BotEventHandler CreateHandler(CompanionTrayAppOptions? options = null) => new(
         options ?? new CompanionTrayAppOptions { OnBotEvent = hostEvents.Enqueue },
@@ -147,6 +147,25 @@ public sealed class BotEventHandlerTests : IDisposable
         Assert.True(await gated.Started.WaitAsync(TimeSpan.FromSeconds(5)));
         gated.FinishOldest();
         await DrainAsync();
+    }
+
+    /// <summary>A fake clock that counts the waits started for a progress ping.</summary>
+    private sealed class PingCountingClock : Microsoft.Extensions.Time.Testing.FakeTimeProvider
+    {
+        private int pingWaits;
+
+        public int PingWaits => Volatile.Read(ref pingWaits);
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            ITimer timer = base.CreateTimer(callback, state, dueTime, period);
+            if (dueTime == AckProgressPinger.DefaultInterval)
+            {
+                Interlocked.Increment(ref pingWaits);
+            }
+
+            return timer;
+        }
     }
 
     private static async Task WaitForAsync(Func<bool> condition)
@@ -408,8 +427,65 @@ public sealed class BotEventHandlerTests : IDisposable
             await DrainAsync();
             // The lookup finishing late must not run the actions after all.
             stuck.Set();
-            await redemption.Discovered.Task.WaitAsync(TimeSpan.FromSeconds(5));
-            Assert.False(await redemption.Started.WaitAsync(TimeSpan.FromMilliseconds(200)));
+            await handler.AbandonedLookup.WaitAsync(TimeSpan.FromSeconds(5));
+            await DrainAsync();
+            Assert.False(await redemption.Started.WaitAsync(TimeSpan.Zero));
+            lock (balloons)
+            {
+                Assert.Contains(balloons, b => b.Text.Contains("took too long", StringComparison.Ordinal));
+            }
+        }
+        finally
+        {
+            stuck.Set();
+        }
+    }
+
+    [Fact]
+    public async Task AnEventWhoseLookupTimesOut_DoesNotReachTheHostsAsyncHandler()
+    {
+        using var stuck = new ManualResetEventSlim();
+        var hosted = new ConcurrentQueue<string>();
+        BotEventHandler handler = CreateHandler(new CompanionTrayAppOptions
+        {
+            OnBotEventAsync = e =>
+            {
+                hosted.Enqueue(e.EventName);
+                return Task.FromResult<EventDispatchResult?>(null);
+            },
+            CreateEventActionDispatcher = () => new EventActionDispatcher(
+                () => [new EventActionMapping("Lights", [new GatedAction("lamp") { Discovery = stuck }])],
+                () => new EmptyContext()),
+        });
+
+        // A bot that extends its timeout on every progress ping, so the event waits out the whole lookup limit.
+        var extending = new RecordingHttpHandler(body: """{"ok":true,"resolved":true,"extended":true}""");
+        using var waiting = new CompanionClient(new Uri("https://bot.example/"), new MemoryTokenStore("token"), new HttpClient(extending));
+        try
+        {
+            handler.OnRedemption(waiting, Redemption(ackRequired: true));
+            // A ping at a time: the next wait is only started once the last ping's answer has been recorded, so
+            // the bot is still waiting at the lookup limit however slowly the pings run.
+            int pings = (int)(BotEventHandler.LookupLimit / AckProgressPinger.DefaultInterval);
+            for (int ping = 1; ping <= pings; ping++)
+            {
+                await WaitForAsync(() => clock.PingWaits >= ping);
+                clock.Advance(AckProgressPinger.DefaultInterval);
+            }
+
+            await DrainAsync();
+            // The lookup finishing late must not reach the host either.
+            stuck.Set();
+            await handler.AbandonedLookup.WaitAsync(TimeSpan.FromSeconds(5));
+            await DrainAsync();
+
+            Assert.Empty(hosted);
+            var ack = Assert.Single(extending.Requests, r => r.Path == "/api/companion/rewards/ack");
+            AssertAck(
+                ack.Body!.Value,
+                "r-1",
+                ok: false,
+                error: "Looking up this event's actions and devices took too long, so they weren't run.");
             lock (balloons)
             {
                 Assert.Contains(balloons, b => b.Text.Contains("took too long", StringComparison.Ordinal));

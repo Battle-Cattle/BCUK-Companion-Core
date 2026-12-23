@@ -47,6 +47,14 @@ public sealed class CompanionClient : IDisposable
     /// </summary>
     public int LogoutCount => Volatile.Read(ref _logoutCount);
 
+    /// <summary>
+    /// Raised after this client has discarded its token, on whichever thread did so, so anything showing what was
+    /// fetched with it can drop that. A subscriber that throws is traced and skipped, so it can't fail the logout.
+    /// It's raised synchronously, so a subscriber must return promptly: after <see cref="DiscardRejectedToken"/> it runs
+    /// on the event stream's notification path, where one that blocks also holds up the next connection.
+    /// </summary>
+    public event EventHandler<EventArgs>? LoggedOut;
+
     /// <summary>The live event stream: subscribe to its events before calling <see cref="StartListening"/>.</summary>
     public CompanionEventStream Events { get; }
 
@@ -256,6 +264,18 @@ public sealed class CompanionClient : IDisposable
     /// </summary>
     public void Logout()
     {
+        DiscardTokenAndStop();
+        RaiseLoggedOut();
+    }
+
+    /// <summary>Raises <see cref="LoggedOut"/>, isolating each subscriber so revoking the token still happens after one throws.</summary>
+    private void RaiseLoggedOut() =>
+        SubscriberInvoker.Raise(
+            LoggedOut, this, EventArgs.Empty, ex => System.Diagnostics.Trace.TraceError("A LoggedOut subscriber threw: {0}", ex));
+
+    /// <summary>The part of <see cref="Logout"/> done under the token store lock; its callers raise <see cref="LoggedOut"/> once they've released it.</summary>
+    private void DiscardTokenAndStop()
+    {
         lock (_tokenStoreLock)
         {
             // Token first, so a failed delete leaves the app logged in and still listening
@@ -292,9 +312,11 @@ public sealed class CompanionClient : IDisposable
                 return false;
             }
 
-            Logout();
-            return true;
+            DiscardTokenAndStop();
         }
+
+        RaiseLoggedOut();
+        return true;
     }
 
     /// <summary>
@@ -314,10 +336,15 @@ public sealed class CompanionClient : IDisposable
         lock (_tokenStoreLock)
         {
             token = _tokenStore.Load();
-            Logout();
+            DiscardTokenAndStop();
         }
 
-        return token is null ? Task.FromResult(LogoutResult.NoToken) : _api.RevokeTokenAsync(token, cancellationToken);
+        // The revoke starts first, so a LoggedOut subscriber that's slow or blocks can't hold it back.
+        Task<LogoutResult> revoke = token is null
+            ? Task.FromResult(LogoutResult.NoToken)
+            : _api.RevokeTokenAsync(token, cancellationToken);
+        RaiseLoggedOut();
+        return revoke;
     }
 
     /// <summary>

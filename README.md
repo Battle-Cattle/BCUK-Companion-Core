@@ -48,8 +48,8 @@ this repo.
 
    ```xml
    <ItemGroup>
-     <PackageReference Include="BCUKCompanion.Core" Version="0.24.3" />
-     <PackageReference Include="BCUKCompanion.TrayApp.Shell" Version="0.22.3" />
+     <PackageReference Include="BCUKCompanion.Core" Version="0.24.4" />
+     <PackageReference Include="BCUKCompanion.TrayApp.Shell" Version="0.22.4" />
    </ItemGroup>
    ```
 
@@ -122,7 +122,9 @@ CompanionTrayApplication.Run(new CompanionTrayAppOptions
   implementing `IDeviceEventAction`; an event whose actions declare none never
   waits for another event's devices. An event holds its devices until all its
   actions, Delay actions included, have finished, and one waiting for a device
-  is skipped if the bot stops waiting for it. **Upgrading from Shell 0.20:**
+  is skipped if the bot stops waiting for it. One whose devices can't be found
+  within 5 minutes is failed without running any actions, `OnBotEventAsync`
+  included. **Upgrading from Shell 0.20:**
   `RunEventActionsConcurrently` is gone, and nothing is serialized until your
   actions declare their devices. Devices are only read from the actions of a
   `CreateEventActionDispatcher` mapping: an app that runs its own dispatch in

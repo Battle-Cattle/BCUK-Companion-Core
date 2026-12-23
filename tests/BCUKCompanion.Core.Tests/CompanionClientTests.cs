@@ -118,6 +118,52 @@ public class CompanionClientTests
     }
 
     [Fact]
+    public async Task LoggingOutRaisesLoggedOutOnce_HoweverItHappens()
+    {
+        var handler = new FakeHttpMessageHandler(System.Net.HttpStatusCode.OK, """{"ok":true}""");
+        using var client = new CompanionClient(new Uri("https://bot.example.com"), new FakeTokenStore(), new HttpClient(handler));
+        int raised = 0;
+        client.LoggedOut += (_, _) => raised++;
+
+        client.SetManualToken("abc123");
+        client.Logout();
+        Assert.Equal(1, raised);
+
+        client.SetManualToken("def456");
+        await client.LogoutAsync();
+        Assert.Equal(2, raised);
+    }
+
+    [Fact]
+    public async Task AThrowingLoggedOutSubscriber_StopsNeitherTheRevokeNorTheOtherSubscribers()
+    {
+        var handler = new FakeHttpMessageHandler(System.Net.HttpStatusCode.OK, """{"ok":true}""");
+        using var client = new CompanionClient(new Uri("https://bot.example.com"), new FakeTokenStore(), new HttpClient(handler));
+        int reached = 0;
+        client.LoggedOut += (_, _) => throw new InvalidOperationException("Boom.");
+        client.LoggedOut += (_, _) => reached++;
+        client.SetManualToken("abc123");
+
+        Assert.Equal(LogoutResult.Revoked, await client.LogoutAsync());
+
+        Assert.Equal(1, reached);
+    }
+
+    [Fact]
+    public async Task LogoutAsync_SendsTheRevokeBeforeRaisingLoggedOut()
+    {
+        var handler = new FakeHttpMessageHandler(System.Net.HttpStatusCode.OK, """{"ok":true}""");
+        using var client = new CompanionClient(new Uri("https://bot.example.com"), new FakeTokenStore(), new HttpClient(handler));
+        bool sent = false;
+        client.LoggedOut += (_, _) => sent = handler.LastRequest is not null;
+        client.SetManualToken("abc123");
+
+        await client.LogoutAsync();
+
+        Assert.True(sent);
+    }
+
+    [Fact]
     public async Task LogoutAsyncClearsTheTokenAndRevokesItOnTheBot()
     {
         var tokenStore = new FakeTokenStore();
