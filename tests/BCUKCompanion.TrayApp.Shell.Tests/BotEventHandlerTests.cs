@@ -408,8 +408,44 @@ public sealed class BotEventHandlerTests : IDisposable
             await DrainAsync();
             // The lookup finishing late must not run the actions after all.
             stuck.Set();
-            await redemption.Discovered.Task.WaitAsync(TimeSpan.FromSeconds(5));
-            Assert.False(await redemption.Started.WaitAsync(TimeSpan.FromMilliseconds(200)));
+            await handler.AbandonedLookup.WaitAsync(TimeSpan.FromSeconds(5));
+            await DrainAsync();
+            Assert.False(await redemption.Started.WaitAsync(TimeSpan.Zero));
+            lock (balloons)
+            {
+                Assert.Contains(balloons, b => b.Text.Contains("took too long", StringComparison.Ordinal));
+            }
+        }
+        finally
+        {
+            stuck.Set();
+        }
+    }
+
+    [Fact]
+    public async Task AnEventWhoseLookupTimesOut_DoesNotReachTheHostsAsyncHandler()
+    {
+        using var stuck = new ManualResetEventSlim();
+        var hosted = new ConcurrentQueue<string>();
+        BotEventHandler handler = CreateHandler(new CompanionTrayAppOptions
+        {
+            OnBotEventAsync = e =>
+            {
+                hosted.Enqueue(e.EventName);
+                return Task.FromResult<EventDispatchResult?>(null);
+            },
+            CreateEventActionDispatcher = () => new EventActionDispatcher(
+                () => [new EventActionMapping("Lights", [new GatedAction("lamp") { Discovery = stuck }])],
+                () => new EmptyContext()),
+        });
+
+        try
+        {
+            handler.OnRedemption(client, Redemption(ackRequired: false));
+            clock.Advance(BotEventHandler.LookupLimit);
+            await DrainAsync();
+
+            Assert.Empty(hosted);
             lock (balloons)
             {
                 Assert.Contains(balloons, b => b.Text.Contains("took too long", StringComparison.Ordinal));

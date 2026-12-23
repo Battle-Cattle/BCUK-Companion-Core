@@ -136,7 +136,13 @@ public abstract class EventActionMappingsWindow<TConfig> : Window where TConfig 
 
         SaveButton.Click += async (_, _) => await OnSaveAsync().ConfigureAwait(true);
         ShowTestResults = (report, caption) => MessageBox.Show(this, report, caption);
-        Closed += (_, _) => testRun?.Cancel();
+        // Queued rather than run at once: a logout can come from the listen loop's thread.
+        suggestions.LabelsStale = () => Dispatcher.BeginInvoke(RefreshMappingRows);
+        Closed += (_, _) =>
+        {
+            testRun?.Cancel();
+            suggestions.StopFollowing();
+        };
     }
 
     /// <summary>Builds the config to save from the window's current state: <see cref="Mappings"/> plus the subclass's own state.</summary>

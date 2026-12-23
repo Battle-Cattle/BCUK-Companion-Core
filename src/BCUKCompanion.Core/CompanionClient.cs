@@ -47,6 +47,12 @@ public sealed class CompanionClient : IDisposable
     /// </summary>
     public int LogoutCount => Volatile.Read(ref _logoutCount);
 
+    /// <summary>
+    /// Raised after this client has discarded its token, on whichever thread did so, so anything showing what was
+    /// fetched with it can drop that.
+    /// </summary>
+    public event EventHandler? LoggedOut;
+
     /// <summary>The live event stream: subscribe to its events before calling <see cref="StartListening"/>.</summary>
     public CompanionEventStream Events { get; }
 
@@ -256,6 +262,13 @@ public sealed class CompanionClient : IDisposable
     /// </summary>
     public void Logout()
     {
+        DiscardTokenAndStop();
+        LoggedOut?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>The part of <see cref="Logout"/> done under the token store lock; its callers raise <see cref="LoggedOut"/> once they've released it.</summary>
+    private void DiscardTokenAndStop()
+    {
         lock (_tokenStoreLock)
         {
             // Token first, so a failed delete leaves the app logged in and still listening
@@ -292,9 +305,11 @@ public sealed class CompanionClient : IDisposable
                 return false;
             }
 
-            Logout();
-            return true;
+            DiscardTokenAndStop();
         }
+
+        LoggedOut?.Invoke(this, EventArgs.Empty);
+        return true;
     }
 
     /// <summary>
@@ -314,8 +329,10 @@ public sealed class CompanionClient : IDisposable
         lock (_tokenStoreLock)
         {
             token = _tokenStore.Load();
-            Logout();
+            DiscardTokenAndStop();
         }
+
+        LoggedOut?.Invoke(this, EventArgs.Empty);
 
         return token is null ? Task.FromResult(LogoutResult.NoToken) : _api.RevokeTokenAsync(token, cancellationToken);
     }

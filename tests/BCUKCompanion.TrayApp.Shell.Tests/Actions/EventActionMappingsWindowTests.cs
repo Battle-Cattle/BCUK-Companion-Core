@@ -509,4 +509,27 @@ public sealed class EventActionMappingsWindowTests : IDisposable
             Assert.Empty((IEnumerable<string>)window.TitleCombo.ItemsSource);
         });
     }
+
+    [SkippableFact]
+    public void Logout_RedrawsTheRowsWithoutTheWindowBeingActivated()
+    {
+        WindowsOnly.Skip();
+        var handler = new RouteHttpHandler(_ => RouteHttpHandler.Json("""{"ok":true,"rewards":[]}"""));
+        using var client = new CompanionClient(new Uri("https://bot.example"), new MemoryTokenStore("token"), new HttpClient(handler));
+        var shared = new[] { Mapping("Hydrate") with { RewardId = "9" }, Mapping("Hydrate") with { RewardId = "8" } };
+        WpfTest.Run(async () =>
+        {
+            var window = new TestWindow(store, Config(shared), () => client);
+            window.Show();
+            await window.PendingServerRefresh;
+            window.UpdateLayout();
+            var row = () => RowText((ListBoxItem)window.MappingList.ItemContainerGenerator.ContainerFromIndex(0));
+            Assert.Contains("no longer exists", row());
+
+            client.Logout();
+
+            await WpfTest.WaitUntil(() => !row().Contains("no longer exists", StringComparison.Ordinal));
+            window.Close();
+        });
+    }
 }

@@ -25,6 +25,15 @@ internal sealed class MappingNameSuggestions
     // and skip applying its (possibly stale) result out of order.
     private int _sequence;
 
+    // The client whose logout is being listened for, and whether listening has been stopped for good.
+    private CompanionClient? _followed;
+    private bool _stopped;
+
+    /// <summary>
+    /// Called when a logout has made <see cref="LabelFor"/>'s results out of date, on whichever thread logged out.
+    /// </summary>
+    public Action? LabelsStale { get; set; }
+
     /// <summary>Creates the suggestion source over the mappings in <paramref name="editor"/>.</summary>
     /// <param name="editor">The mappings being edited, whose names are always suggested.</param>
     /// <param name="getCompanionClient">Returns the current client, for live suggestions; null for local suggestions only.</param>
@@ -175,7 +184,9 @@ internal sealed class MappingNameSuggestions
     /// <param name="client">The client that fetched them.</param>
     /// <param name="login">The client's <see cref="CompanionClient.LogoutCount"/> from before the fetch.</param>
     /// <param name="rewards">Every reward the bot has.</param>
-    private void RememberRewardIds(CompanionClient client, int login, IReadOnlyList<Reward> rewards) =>
+    private void RememberRewardIds(CompanionClient client, int login, IReadOnlyList<Reward> rewards)
+    {
+        Follow(client);
         _rewardIds = (client, login, rewards
             .Where(r => r.Id.Length > 0 && r.Title.Length > 0)
             .DistinctBy(r => r.Title, StringComparer.OrdinalIgnoreCase)
@@ -184,6 +195,43 @@ internal sealed class MappingNameSuggestions
             .Where(r => r.Id.Length > 0)
             .DistinctBy(r => r.Id)
             .ToDictionary(r => r.Id, r => r.Title));
+    }
+
+    /// <summary>Stops following the client's logout; call it when the window closes. Later fetches aren't followed either.</summary>
+    public void StopFollowing()
+    {
+        _stopped = true;
+        Unfollow();
+    }
+
+    /// <summary>Raises <see cref="LabelsStale"/> when <paramref name="client"/>, whose rewards are being remembered, logs out.</summary>
+    /// <param name="client">The client the rewards came from.</param>
+    private void Follow(CompanionClient client)
+    {
+        Unfollow();
+        if (_stopped)
+        {
+            return;
+        }
+
+        _followed = client;
+        client.LoggedOut += OnLoggedOut;
+    }
+
+    /// <summary>Stops listening to the followed client, if any.</summary>
+    private void Unfollow()
+    {
+        if (_followed is { } client)
+        {
+            client.LoggedOut -= OnLoggedOut;
+            _followed = null;
+        }
+    }
+
+    /// <summary>Passes a logout on as <see cref="LabelsStale"/>.</summary>
+    /// <param name="sender">The client that logged out.</param>
+    /// <param name="e">Unused.</param>
+    private void OnLoggedOut(object? sender, EventArgs e) => LabelsStale?.Invoke();
 
     /// <summary>
     /// Builds the note shown once names have loaded: how to get missing entries to appear, and

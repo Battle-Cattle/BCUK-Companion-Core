@@ -27,6 +27,12 @@ internal sealed class BotEventHandler
     /// </summary>
     internal static readonly TimeSpan LookupLimit = TimeSpan.FromMinutes(5);
 
+    /// <summary>
+    /// The last lookup given up on after <see cref="LookupLimit"/>, which may still be running; completed when none
+    /// has been. Lets tests wait for a late one to finish.
+    /// </summary>
+    internal Task AbandonedLookup { get; private set; } = Task.CompletedTask;
+
     /// <summary>Creates the handler for a tray app with <paramref name="options"/>; balloons go through <paramref name="showBalloon"/>.</summary>
     /// <param name="options">The host app's handlers and action dispatcher.</param>
     /// <param name="runOnUiThread">
@@ -183,8 +189,8 @@ internal sealed class BotEventHandler
     /// the host's <see cref="CompanionTrayAppOptions.OnBotEvent"/> straight away, then its awaited
     /// <see cref="CompanionTrayAppOptions.OnBotEventAsync"/> and the event's mapped actions. Unless
     /// <paramref name="queued"/> is false, those wait while an earlier event uses a device this
-    /// one's actions declare, and an event whose <paramref name="expiry"/> says the bot stopped
-    /// waiting for it meanwhile is skipped. Returns the acknowledgement an advanced command or a
+    /// one's actions declare, and an event is skipped when its <paramref name="expiry"/> says the bot
+    /// stopped waiting for it meanwhile, or when finding its devices took longer than <see cref="LookupLimit"/>. Returns the acknowledgement an advanced command or a
     /// confirmation-required redemption should send; the other events ignore it.
     /// </summary>
     /// <param name="botEvent">The event to hand to the host and the dispatcher.</param>
@@ -211,9 +217,21 @@ internal sealed class BotEventHandler
         return _scheduler.RunAsync(
             () => DevicesOfAsync(preparing = PrepareActionsAsync(botEvent)),
             expiry,
-            () => RunHandlersAsync(botEvent, preparing),
+            () => RunQueuedAsync(botEvent, preparing),
             () => SkipExpired(botEvent));
     }
+
+    /// <summary>
+    /// Runs a queued event's handlers once its turn comes. When finding its devices timed out, none are run, the
+    /// host's included: with no devices reserved they could overlap other events' device work.
+    /// </summary>
+    /// <param name="botEvent">The event whose turn it is.</param>
+    /// <param name="preparing">Resolves the event's mapped actions; completed by now.</param>
+    /// <returns>A task that completes with the acknowledgement to send; it never faults.</returns>
+    private Task<(bool Ok, string? Error)> RunQueuedAsync(BotEventArgs botEvent, Task<PreparedEventDispatch?> preparing) =>
+        preparing.Exception?.InnerException is LookupTimedOutException timedOut
+            ? Skip(botEvent, timedOut.Message)
+            : RunHandlersAsync(botEvent, preparing);
 
     /// <summary>Builds the host's dispatcher and resolves the event's mapped actions with it.</summary>
     /// <param name="botEvent">The event whose actions to resolve.</param>
@@ -235,7 +253,8 @@ internal sealed class BotEventHandler
         Task limit = Task.Delay(LookupLimit, _timeProvider, stopTimer.Token);
         if (await Task.WhenAny(preparing, limit).ConfigureAwait(true) != preparing)
         {
-            throw new TimeoutException("Looking up this event's actions and devices took too long, so they weren't run.");
+            AbandonedLookup = preparing;
+            throw new LookupTimedOutException();
         }
 
         stopTimer.Cancel();
@@ -261,9 +280,15 @@ internal sealed class BotEventHandler
     /// <summary>Reports an event skipped because the bot stopped waiting for it while it was queued.</summary>
     /// <param name="botEvent">The skipped event.</param>
     /// <returns>A completed task with a failed acknowledgement saying why the event didn't run.</returns>
-    private Task<(bool Ok, string? Error)> SkipExpired(BotEventArgs botEvent)
+    private Task<(bool Ok, string? Error)> SkipExpired(BotEventArgs botEvent) =>
+        Skip(botEvent, "The bot stopped waiting for this event before its turn came, so its actions didn't run.");
+
+    /// <summary>Reports an event none of whose actions are being run.</summary>
+    /// <param name="botEvent">The skipped event.</param>
+    /// <param name="reason">Why, for the balloon and the acknowledgement.</param>
+    /// <returns>A completed task with a failed acknowledgement carrying the reason.</returns>
+    private Task<(bool Ok, string? Error)> Skip(BotEventArgs botEvent, string reason)
     {
-        const string reason = "The bot stopped waiting for this event before its turn came, so its actions didn't run.";
         string name = botEvent.Metadata.TryGetValue("rewardTitle", out string? title) && title is not null
             ? title
             : botEvent.Metadata.GetValueOrDefault("commandName") ?? botEvent.EventName;
@@ -380,4 +405,8 @@ internal sealed class BotEventHandler
 
         return new BotEventArgs(EventActionDispatcher.CommandEventName, metadata);
     }
+
+    /// <summary>Finding an event's actions and devices took longer than <see cref="LookupLimit"/>.</summary>
+    private sealed class LookupTimedOutException()
+        : TimeoutException("Looking up this event's actions and devices took too long, so they weren't run.");
 }
