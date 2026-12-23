@@ -182,6 +182,23 @@ Besides the type (`bug`, `feature`, `enhancement`, `chore`, `documentation`) and
 
 **Set Priority and Effort on every issue you open**, including out-of-scope findings (a flaky test, a review finding, a neighbouring bug), straight after creating it: the project board does not fill them in, and an issue without both is missed by the owner's priority checks. Effort is Low (one small, focused PR), Medium (one PR touching several files or a module's tests and docs) or High (several PRs or a cross-module change); Priority is Urgent, High, Medium or Low by the owner's current order (a breaking bug or a security issue is Urgent in any project, and if you are unsure, use Low and say why in the issue so the owner can re-rank). From a cloud session use the REST API, with the option name as the value: `echo '{"issue_field_values":[{"field_id":17905683,"value":"Low"},{"field_id":17905686,"value":"Medium"}]}' | gh api -X POST repos/Battle-Cattle/<repo>/issues/<number>/issue-field-values --input -` (`17905683` is Priority, `17905686` is Effort; the call keeps any field you leave out).
 
+## Blocked-by links
+
+When one issue must be done before another, record it as a **GitHub dependency** on the later issue, not only in prose. That covers a "Depends on" list, notes such as "do that first", and blockers in other repositories (usually Battle-Cattle/BCUK-Bot-4).
+
+- Add the link with the blocking issue's `id` (not its number), then read it back:
+
+  ```bash
+  gh api -X POST repos/Battle-Cattle/BCUK-Companion-Core/issues/<later>/dependencies/blocked_by -F issue_id=$(gh api repos/Battle-Cattle/<blocker repo>/issues/<blocker> --jq .id)
+  gh api 'repos/Battle-Cattle/BCUK-Companion-Core/issues/<later>/dependencies/blocked_by?per_page=100' --jq '.[]|[.repository_url,.number,.state]'
+  ```
+
+- Name the blocker in the later issue's "Depends on" section too, so the body and the links agree. An open blocker found in only one place is a gap: add the other.
+- Link only a real ordering. "Related", "best done after" and optional follow-ons are not blockers, and a parent is not linked to its own sub-issues.
+- A closed blocker no longer holds anything up, so a new link isn't needed for one.
+- Remove a link that stops being true with `gh api -X DELETE repos/Battle-Cattle/BCUK-Companion-Core/issues/<later>/dependencies/blocked_by/<id of the blocker>`, and update "Depends on".
+- Before starting on an issue, check for open blockers with the read command above. If any is open, stop and tell the user which.
+
 ## PR Reviews (Qlty)
 
 Qlty's PR comments (code smells such as file/function complexity, too many returns, duplication, plus diff-coverage gaps) are this repo's standards, not optional suggestions. **Never dismiss or resolve a Qlty finding without fixing it**, and never reply that it "stays as is". This applies to inline review comments and to rows in the "new issues" or coverage summary alike. Where the fix goes depends on its scope:
