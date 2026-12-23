@@ -190,13 +190,20 @@ internal sealed class UpdateInstaller(
         )
         $ErrorActionPreference = 'Stop'
 
-        # Best-effort, like Write-Log: tells the app's next launch how this run went.
+        # Best-effort, like Write-Log: tells the app's next launch how this run went. Written beside the
+        # record and then swapped in, so an interrupted write can't leave a half-written record.
         function Write-Result([string]$Outcome) {
             if (-not $ResultFile) { return }
             try {
                 New-Item -ItemType Directory -Path (Split-Path -Parent $ResultFile) -Force | Out-Null
+                $new = "$ResultFile.swap"
                 @{ version = $Version; outcome = $Outcome; workDir = $WorkDir; reported = $false } |
-                    ConvertTo-Json | Out-File -FilePath $ResultFile -Encoding utf8 -Force
+                    ConvertTo-Json | Out-File -FilePath $new -Encoding utf8 -Force
+                if (Test-Path -LiteralPath $ResultFile -PathType Leaf) {
+                    [System.IO.File]::Replace($new, $ResultFile, [NullString]::Value)
+                } else {
+                    [System.IO.File]::Move($new, $ResultFile)
+                }
             } catch { }
         }
 
