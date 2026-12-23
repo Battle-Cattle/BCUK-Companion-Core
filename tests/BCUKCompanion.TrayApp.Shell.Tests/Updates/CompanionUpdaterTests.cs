@@ -12,9 +12,18 @@ public sealed class CompanionUpdaterTests : IDisposable
 
     private readonly FakeUpdateUi ui = new();
     private readonly List<AvailableUpdate> installs = [];
+    private int launches;
     private readonly string resultFile = Path.Combine(Path.GetTempPath(), $"bcuk-update-result-{Guid.NewGuid():N}.json");
 
-    public void Dispose() => File.Delete(resultFile);
+    public void Dispose()
+    {
+        foreach (string folder in new[] { resultFile, resultFile + ".tmp" }.Where(Directory.Exists))
+        {
+            Directory.Delete(folder);
+        }
+
+        File.Delete(resultFile);
+    }
 
     private void RecordAttempt(string json) => File.WriteAllText(resultFile, json);
 
@@ -27,20 +36,33 @@ public sealed class CompanionUpdaterTests : IDisposable
         }
         """;
 
-    private CompanionUpdater CreateUpdater(HttpMessageHandler handler, AppVersion? current = null, Exception? installError = null)
+    private CompanionUpdater CreateUpdater(HttpMessageHandler handler, AppVersion? current = null, Exception? installError = null, UpdateAttemptLog? attempts = null)
     {
         var checker = new GitHubReleaseUpdateChecker("Battle-Cattle", "App", current ?? V100, new HttpClient(handler));
         return new CompanionUpdater(
             checker,
-            update =>
+            (update, beforeLaunch) =>
             {
                 installs.Add(update);
-                return installError is null ? Task.CompletedTask : Task.FromException(installError);
+                if (installError is not null)
+                {
+                    return Task.FromException(installError);
+                }
+
+                beforeLaunch();
+                launches++;
+                return Task.CompletedTask;
             },
             "App",
             ui,
-            new UpdateAttemptLog(resultFile));
+            attempts ?? new UpdateAttemptLog(resultFile));
     }
+
+    // A log whose first <paramref name="failures"/> reads fail while writes still work.
+    private UpdateAttemptLog LogFailingReads(int failures) => new(resultFile)
+    {
+        ReadText = path => failures-- > 0 ? throw new IOException("Locked.") : File.ReadAllText(path),
+    };
 
     [Fact]
     public async Task RunAsync_DevBuild_ExplainsWhyWithoutChecking()
@@ -172,6 +194,103 @@ public sealed class CompanionUpdaterTests : IDisposable
         await CreateUpdater(new GatedHandler(HttpStatusCode.OK, ReleaseJson("v1.1.0"))).RunAsync(interactive: false);
 
         // The launch hand-off and the manual click; nothing from the last launch.
+        Assert.Equal(2, installs.Count);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ARetryThatCantBeRecorded_IsNotStartedAndStaysAvailable(bool interactive)
+    {
+        RecordAttempt("""{"version":"1.1.0","outcome":"prepareFailed","reported":true,"unpackFailures":1}""");
+        // A folder where the temp file goes makes every save fail.
+        Directory.CreateDirectory(resultFile + ".tmp");
+        ui.ConfirmAnswer = true;
+
+        await CreateUpdater(new GatedHandler(HttpStatusCode.OK, ReleaseJson("v1.1.0"))).RunAsync(interactive);
+
+        Assert.Equal(0, launches);
+        Assert.Equal(0, ui.Shutdowns);
+        Assert.Contains("the update wasn't started", interactive ? Assert.Single(ui.Warnings) : ui.Balloons[^1].Text);
+        // Once it can be saved again, the launch check gets its one attempt.
+        Directory.Delete(resultFile + ".tmp");
+        await CreateUpdater(new GatedHandler(HttpStatusCode.OK, ReleaseJson("v1.1.0"))).RunAsync(interactive: false);
+        await CreateUpdater(new GatedHandler(HttpStatusCode.OK, ReleaseJson("v1.1.0"))).RunAsync(interactive: false);
+        Assert.Equal(1, launches);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ARecordThatCantBeRead_StopsTheHandOff(bool interactive)
+    {
+        // A folder at the record's path can't be read as a file.
+        Directory.CreateDirectory(resultFile);
+        ui.ConfirmAnswer = true;
+
+        await CreateUpdater(new GatedHandler(HttpStatusCode.OK, ReleaseJson("v1.1.0"))).RunAsync(interactive);
+
+        // The launch check doesn't even download; a manual install gets as far as the hand-off.
+        Assert.Equal(interactive ? 1 : 0, installs.Count);
+        Assert.Equal(0, launches);
+        Assert.Equal(0, ui.Shutdowns);
+    }
+
+    [Fact]
+    public async Task ALaunchCheckThatCantReadTheRecord_DoesNotInstall()
+    {
+        RecordAttempt("""{"version":"1.1.0","outcome":"restored","reported":true}""");
+
+        await CreateUpdater(new GatedHandler(HttpStatusCode.OK, ReleaseJson("v1.1.0")), attempts: LogFailingReads(1))
+            .RunAsync(interactive: false);
+
+        Assert.Empty(installs);
+    }
+
+    [Fact]
+    public async Task AnUnpackFailureWithAnUnreadableRecord_DoesNotRestoreTheExtraAttempt()
+    {
+        RecordAttempt("""{"version":"1.1.0","outcome":"prepareFailed","reported":true,"unpackFailures":2}""");
+        ui.ConfirmAnswer = true;
+        var failure = new UpdateUnpackException("Couldn't unpack.", new IOException("Locked."));
+        await CreateUpdater(
+            new GatedHandler(HttpStatusCode.OK, ReleaseJson("v1.1.0")), installError: failure, attempts: LogFailingReads(1))
+            .RunAsync(interactive: true);
+
+        await CreateUpdater(new GatedHandler(HttpStatusCode.OK, ReleaseJson("v1.1.0"))).RunAsync(interactive: false);
+
+        // The manual click only.
+        Assert.Single(installs);
+    }
+
+    // Once the extra attempt is used, neither a transient nor another lasting failure gives it back.
+    [Fact]
+    public async Task ATransientFailureAfterAHandOff_DoesNotRestoreTheExtraAttempt()
+    {
+        RecordAttempt("""{"version":"1.1.0","outcome":"prepareFailed","reported":true,"unpackFailures":2}""");
+        ui.ConfirmAnswer = true;
+        await CreateUpdater(new GatedHandler(HttpStatusCode.OK, ReleaseJson("v1.1.0")), installError: new IOException("Dropped."))
+            .RunAsync(interactive: true);
+
+        await CreateUpdater(new GatedHandler(HttpStatusCode.OK, ReleaseJson("v1.1.0"))).RunAsync(interactive: false);
+
+        Assert.Single(installs);
+    }
+
+    [Fact]
+    public async Task ALastingFailureThenAnUnpackFailure_DoNotRestoreTheExtraAttempt()
+    {
+        RecordAttempt("""{"version":"1.1.0","outcome":"prepareFailed","reported":true,"unpackFailures":2}""");
+        ui.ConfirmAnswer = true;
+        var unpack = new UpdateUnpackException("Couldn't unpack.", new IOException("Locked."));
+        foreach (Exception failure in new Exception[] { new InvalidDataException("Bad checksum."), unpack })
+        {
+            await CreateUpdater(new GatedHandler(HttpStatusCode.OK, ReleaseJson("v1.1.0")), installError: failure).RunAsync(interactive: true);
+        }
+
+        await CreateUpdater(new GatedHandler(HttpStatusCode.OK, ReleaseJson("v1.1.0"))).RunAsync(interactive: false);
+
+        // The two manual clicks; nothing from the last launch.
         Assert.Equal(2, installs.Count);
     }
 

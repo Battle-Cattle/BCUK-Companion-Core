@@ -64,17 +64,31 @@ internal sealed class UpdateAttemptLog
     /// <summary>The result file the apply script writes.</summary>
     public string Path { get; }
 
+    /// <summary>Reads the file's text; tests replace it to make a read fail.</summary>
+    internal Func<string, string> ReadText { get; init; } = File.ReadAllText;
+
     /// <summary>Reads the last attempt the script recorded.</summary>
     /// <returns>The attempt, or null when there's none or the file can't be read or parsed.</returns>
-    public UpdateAttempt? Read()
+    public UpdateAttempt? Read() => TryRead(out UpdateAttempt? attempt) ? attempt : null;
+
+    /// <summary>Reads the last attempt, telling a missing record apart from one that can't be read.</summary>
+    /// <param name="attempt">The attempt, or null when there's no record, it can't be parsed or it can't be read.</param>
+    /// <returns>False when the file couldn't be read, so what it records is unknown.</returns>
+    public bool TryRead(out UpdateAttempt? attempt)
     {
+        attempt = null;
         try
         {
-            return File.Exists(Path) ? JsonSerializer.Deserialize<UpdateAttempt>(File.ReadAllText(Path)) : null;
+            attempt = JsonSerializer.Deserialize<UpdateAttempt>(ReadText(Path));
+            return true;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException or JsonException)
         {
-            return null;
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
         }
     }
 
@@ -97,15 +111,18 @@ internal sealed class UpdateAttemptLog
 
     /// <summary>Saves <paramref name="attempt"/> as the last attempt, best-effort.</summary>
     /// <param name="attempt">The attempt to record.</param>
-    public void Write(UpdateAttempt attempt)
+    /// <returns>True when it was saved.</returns>
+    public bool Write(UpdateAttempt attempt)
     {
         try
         {
             AtomicFile.WriteAllText(Path, JsonSerializer.Serialize(attempt));
+            return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // Best-effort: the worst case is the same balloon again next launch.
+            // Best-effort: the caller decides whether carrying on without the record matters.
+            return false;
         }
     }
 }

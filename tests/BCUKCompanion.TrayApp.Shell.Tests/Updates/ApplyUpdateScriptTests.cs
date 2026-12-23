@@ -69,6 +69,37 @@ public sealed class ApplyUpdateScriptTests : IDisposable
     }
 
     [SkippableFact]
+    public async Task AnEarlierRecord_IsReplaced()
+    {
+        WriteEarlierRecord();
+
+        Assert.Equal(0, await WaitForExitAsync(StartScript(ExitedProcessId())));
+
+        AssertOutcome(UpdateAttempt.Installed);
+        Assert.False(File.Exists(resultFile + ".swap"));
+    }
+
+    [SkippableFact]
+    public async Task AResultThatCantBeWritten_LeavesTheEarlierRecordWhole()
+    {
+        UpdateAttempt earlier = WriteEarlierRecord();
+        // A folder where the new record is staged makes writing it fail.
+        Directory.CreateDirectory(resultFile + ".swap");
+
+        Assert.Equal(0, await WaitForExitAsync(StartScript(ExitedProcessId())));
+
+        Assert.Equal(earlier, new UpdateAttemptLog(resultFile).Read());
+    }
+
+    private UpdateAttempt WriteEarlierRecord()
+    {
+        var earlier = new UpdateAttempt("1.2.0", UpdateAttempt.PrepareFailed, Reported: true, UnpackFailures: 2);
+        Directory.CreateDirectory(Path.Combine(root, "data"));
+        new UpdateAttemptLog(resultFile).Write(earlier);
+        return earlier;
+    }
+
+    [SkippableFact]
     public async Task MinimizedApp_IsRelaunchedMinimized()
     {
         Assert.Equal(0, await WaitForExitAsync(StartScript(ExitedProcessId(), "-Minimized")));
