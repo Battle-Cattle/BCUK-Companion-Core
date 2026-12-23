@@ -1,0 +1,2 @@
+# Git Bash on the Windows runners can't run a script checked out with CRLF.
+*.sh text eol=lf
