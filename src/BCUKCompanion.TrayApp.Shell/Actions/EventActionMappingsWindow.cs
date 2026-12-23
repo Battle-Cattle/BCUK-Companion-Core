@@ -155,7 +155,7 @@ public abstract class EventActionMappingsWindow<TConfig> : Window where TConfig 
 
     /// <summary>
     /// The categories the Add/Edit Action dialog offers for this app's own action kinds, in
-    /// display order; Core's built-in <see cref="DelayActionEditor"/> is appended after them.
+    /// display order; the editors for Core's built-in actions (Delay, Start loop, End loop) are appended after them.
     /// Called each time the dialog opens, so return new editors every time. Not needed by a
     /// subclass that overrides <see cref="ShowAddActionDialog"/>/<see cref="ShowEditActionDialog"/>.
     /// </summary>
@@ -171,12 +171,12 @@ public abstract class EventActionMappingsWindow<TConfig> : Window where TConfig 
     /// <returns>The replacement action, or null if the user cancelled the dialog.</returns>
     protected virtual IEventAction? ShowEditActionDialog(IEventAction existing) => ShowActionEditDialog(existing);
 
-    /// <summary>Shows the Add/Edit Action dialog with this app's editors plus <see cref="DelayActionEditor"/>; returns the action, or null if cancelled.</summary>
+    /// <summary>Shows the Add/Edit Action dialog with this app's editors plus those for Core's built-in actions; returns the action, or null if cancelled.</summary>
     /// <param name="existing">The action to edit, or null to add a new one.</param>
     /// <returns>The action the dialog produced, or null if the user cancelled it.</returns>
     private IEventAction? ShowActionEditDialog(IEventAction? existing)
     {
-        var editors = CreateActionEditors().Append(new DelayActionEditor()).ToList();
+        List<EventActionEditor> editors = [.. CreateActionEditors(), new DelayActionEditor(), new LoopStartActionEditor(), new LoopEndActionEditor()];
         var dialog = new EventActionEditDialog(editors, BuildContext(), existing) { Owner = this };
         return ShowDialogWindow(dialog) == true ? dialog.Result : null;
     }
@@ -339,9 +339,9 @@ public abstract class EventActionMappingsWindow<TConfig> : Window where TConfig 
             return;
         }
 
-        var context = BuildContext();
+        var labels = ActionListLabels.For(mapping.Actions, BuildContext());
         ActionsList.ItemsSource = mapping.Actions
-            .Select(a => new ActionListItem(a, a.Describe(context)))
+            .Select((a, i) => new ActionListItem(a, labels[i]))
             .ToList();
     }
 

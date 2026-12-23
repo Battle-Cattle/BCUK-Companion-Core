@@ -20,11 +20,13 @@ public sealed class EventActionTypeRegistry
     private readonly ConcurrentDictionary<string, Type> kindToType = new(StringComparer.Ordinal);
     private readonly ReadOnlyDictionary<string, Type> registeredKinds;
 
-    /// <summary>Creates a registry with Core's own <see cref="DelayAction"/> already registered.</summary>
+    /// <summary>Creates a registry with Core's own <see cref="DelayAction"/>, <see cref="LoopStartAction"/> and <see cref="LoopEndAction"/> already registered.</summary>
     public EventActionTypeRegistry()
     {
         registeredKinds = new ReadOnlyDictionary<string, Type>(kindToType);
         Register(DelayAction.ActionKind, typeof(DelayAction));
+        Register(LoopStartAction.ActionKind, typeof(LoopStartAction));
+        Register(LoopEndAction.ActionKind, typeof(LoopEndAction));
     }
 
     /// <summary>Registers <typeparamref name="TAction"/> under <paramref name="kind"/> (see <see cref="Register(string, Type)"/>).</summary>

@@ -2,7 +2,7 @@ namespace BCUKCompanion.Core.Actions;
 
 /// <summary>
 /// A single action a companion app executes in response to a bot event. Core ships
-/// <see cref="DelayAction"/>; apps contribute their own kinds by implementing this interface
+/// <see cref="DelayAction"/>, <see cref="LoopStartAction"/> and <see cref="LoopEndAction"/>; apps contribute their own kinds by implementing this interface
 /// and registering a type with <see cref="EventActionTypeRegistry"/>.
 /// </summary>
 public interface IEventAction

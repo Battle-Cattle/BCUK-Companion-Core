@@ -38,6 +38,51 @@ public sealed class MappingTestRunnerTests
         Assert.NotEqual("off: OK", lines[1]);
     }
 
+    /// <summary>An action that blocks its thread, without yielding, until released.</summary>
+    private sealed class BlockingAction(TaskCompletionSource started, ManualResetEventSlim release) : IEventAction
+    {
+        public string Kind => "blocking";
+
+        public string Describe(IEventActionContext context) => Kind;
+
+        public IReadOnlyList<string> Validate(IEventActionContext context) => [];
+
+        public Task<bool> ExecuteAsync(IEventActionContext context, CancellationToken cancellationToken)
+        {
+            started.TrySetResult();
+            return Task.FromResult(release.Wait(TimeSpan.FromSeconds(5)));
+        }
+    }
+
+    [Fact]
+    public async Task ASynchronousLoop_LeavesTheCallerFreeToCancelIt()
+    {
+        using var release = new ManualResetEventSlim();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var cancellation = new CancellationTokenSource();
+        var mapping = new EventActionMapping(
+            "Lights", [new LoopStartAction { Count = 2 }, new BlockingAction(started, release), new LoopEndAction()]);
+
+        Task<MappingTestOutcome> running = Runner(mapping).RunAsync(mapping, cancellation.Token);
+
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.False(running.IsCompleted);
+        cancellation.Cancel();
+        release.Set();
+        Assert.Equal("Test cancelled.", (await running).Status);
+    }
+
+    [Fact]
+    public async Task ALoopedAction_IsReportedOnceWithACount()
+    {
+        var mapping = new EventActionMapping(
+            "Lights", [new LoopStartAction { Count = 3 }, new StubAction(kind: "on"), new LoopEndAction()]);
+
+        MappingTestOutcome outcome = await Runner(mapping).RunAsync(mapping);
+
+        Assert.Equal("on: OK (x3)", outcome.Report);
+    }
+
     [Fact]
     public async Task AMappingWithNoActions_SaysNothingWasDispatched()
     {
