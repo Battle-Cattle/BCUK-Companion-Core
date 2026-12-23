@@ -64,6 +64,9 @@ internal sealed class UpdateAttemptLog
     /// <summary>The result file the apply script writes.</summary>
     public string Path { get; }
 
+    /// <summary>Reads the file's text; tests replace it to make a read fail.</summary>
+    internal Func<string, string> ReadText { get; init; } = File.ReadAllText;
+
     /// <summary>Reads the last attempt the script recorded.</summary>
     /// <returns>The attempt, or null when there's none or the file can't be read or parsed.</returns>
     public UpdateAttempt? Read() => TryRead(out UpdateAttempt? attempt) ? attempt : null;
@@ -76,7 +79,7 @@ internal sealed class UpdateAttemptLog
         attempt = null;
         try
         {
-            attempt = JsonSerializer.Deserialize<UpdateAttempt>(File.ReadAllText(Path));
+            attempt = JsonSerializer.Deserialize<UpdateAttempt>(ReadText(Path));
             return true;
         }
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException or JsonException)

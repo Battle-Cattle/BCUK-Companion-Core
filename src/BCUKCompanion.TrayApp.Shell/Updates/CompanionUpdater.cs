@@ -200,9 +200,10 @@ internal sealed class CompanionUpdater
     /// A release that couldn't be unpacked once gets one more try, as the cause may have passed.
     /// </summary>
     /// <param name="update">The release the launch check found.</param>
-    /// <returns>True when the last recorded attempt failed to install this version.</returns>
+    /// <returns>True when the last recorded attempt failed to install this version, or the record can't be read.</returns>
     private bool FailedBefore(AvailableUpdate update) =>
-        attempts.Read() is { Succeeded: false, UnpackFailures: not 1 } attempt && attempt.Version == update.Version.ToString(3);
+        !attempts.TryRead(out UpdateAttempt? attempt)
+        || (attempt is { Succeeded: false, UnpackFailures: not 1 } && attempt.Version == update.Version.ToString(3));
 
     /// <summary>Asks the user whether to install <paramref name="update"/> now.</summary>
     /// <param name="update">The newer release found by the check.</param>
@@ -271,7 +272,13 @@ internal sealed class CompanionUpdater
     /// <param name="interactive">True when started from the menu.</param>
     private void RecordInstallFailure(string version, Exception ex, bool interactive)
     {
-        UpdateAttempt? last = attempts.Read() is { } attempt && attempt.Version == version ? attempt : null;
+        // An unreadable record may say the extra attempt is used, so it isn't written over.
+        if (!attempts.TryRead(out UpdateAttempt? attempt))
+        {
+            return;
+        }
+
+        UpdateAttempt? last = attempt?.Version == version ? attempt : null;
         if (last is not null && last.Outcome != UpdateAttempt.PrepareFailed)
         {
             return;

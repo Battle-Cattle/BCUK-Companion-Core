@@ -36,7 +36,7 @@ public sealed class CompanionUpdaterTests : IDisposable
         }
         """;
 
-    private CompanionUpdater CreateUpdater(HttpMessageHandler handler, AppVersion? current = null, Exception? installError = null)
+    private CompanionUpdater CreateUpdater(HttpMessageHandler handler, AppVersion? current = null, Exception? installError = null, UpdateAttemptLog? attempts = null)
     {
         var checker = new GitHubReleaseUpdateChecker("Battle-Cattle", "App", current ?? V100, new HttpClient(handler));
         return new CompanionUpdater(
@@ -55,8 +55,14 @@ public sealed class CompanionUpdaterTests : IDisposable
             },
             "App",
             ui,
-            new UpdateAttemptLog(resultFile));
+            attempts ?? new UpdateAttemptLog(resultFile));
     }
+
+    // A log whose first <paramref name="failures"/> reads fail while writes still work.
+    private UpdateAttemptLog LogFailingReads(int failures) => new(resultFile)
+    {
+        ReadText = path => failures-- > 0 ? throw new IOException("Locked.") : File.ReadAllText(path),
+    };
 
     [Fact]
     public async Task RunAsync_DevBuild_ExplainsWhyWithoutChecking()
@@ -224,9 +230,37 @@ public sealed class CompanionUpdaterTests : IDisposable
 
         await CreateUpdater(new GatedHandler(HttpStatusCode.OK, ReleaseJson("v1.1.0"))).RunAsync(interactive);
 
-        Assert.Single(installs);
+        // The launch check doesn't even download; a manual install gets as far as the hand-off.
+        Assert.Equal(interactive ? 1 : 0, installs.Count);
         Assert.Equal(0, launches);
         Assert.Equal(0, ui.Shutdowns);
+    }
+
+    [Fact]
+    public async Task ALaunchCheckThatCantReadTheRecord_DoesNotInstall()
+    {
+        RecordAttempt("""{"version":"1.1.0","outcome":"restored","reported":true}""");
+
+        await CreateUpdater(new GatedHandler(HttpStatusCode.OK, ReleaseJson("v1.1.0")), attempts: LogFailingReads(1))
+            .RunAsync(interactive: false);
+
+        Assert.Empty(installs);
+    }
+
+    [Fact]
+    public async Task AnUnpackFailureWithAnUnreadableRecord_DoesNotRestoreTheExtraAttempt()
+    {
+        RecordAttempt("""{"version":"1.1.0","outcome":"prepareFailed","reported":true,"unpackFailures":2}""");
+        ui.ConfirmAnswer = true;
+        var failure = new UpdateUnpackException("Couldn't unpack.", new IOException("Locked."));
+        await CreateUpdater(
+            new GatedHandler(HttpStatusCode.OK, ReleaseJson("v1.1.0")), installError: failure, attempts: LogFailingReads(1))
+            .RunAsync(interactive: true);
+
+        await CreateUpdater(new GatedHandler(HttpStatusCode.OK, ReleaseJson("v1.1.0"))).RunAsync(interactive: false);
+
+        // The manual click only.
+        Assert.Single(installs);
     }
 
     // Once the extra attempt is used, neither a transient nor another lasting failure gives it back.
