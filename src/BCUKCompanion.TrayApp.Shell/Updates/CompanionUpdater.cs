@@ -188,11 +188,12 @@ internal sealed class CompanionUpdater
     /// <summary>
     /// Whether the last install attempt was this same version and failed. The launch check skips
     /// such a release rather than retrying it on every start; "Check for updates..." still offers it.
+    /// A release that couldn't be unpacked once gets one more try, as the cause may have passed.
     /// </summary>
     /// <param name="update">The release the launch check found.</param>
     /// <returns>True when the last recorded attempt failed to install this version.</returns>
     private bool FailedBefore(AvailableUpdate update) =>
-        attempts.Read() is { Succeeded: false } attempt && attempt.Version == update.Version.ToString(3);
+        attempts.Read() is { Succeeded: false, UnpackFailures: not 1 } attempt && attempt.Version == update.Version.ToString(3);
 
     /// <summary>Asks the user whether to install <paramref name="update"/> now.</summary>
     /// <param name="update">The newer release found by the check.</param>
@@ -213,23 +214,62 @@ internal sealed class CompanionUpdater
         }
         catch (Exception ex)
         {
-            if (!IsTransient(ex))
-            {
-                // Recorded so the launch check doesn't retry it on every start; already reported below.
-                attempts.Write(new UpdateAttempt(update.Version.ToString(3), UpdateAttempt.PrepareFailed, Reported: true));
-            }
-
+            RecordInstallFailure(update.Version.ToString(3), ex, interactive);
             ReportInstallFailure(update, ex, interactive);
             return;
         }
 
+        SpendRetry(update.Version.ToString(3));
         ui.Shutdown();
     }
 
     /// <summary>
+    /// Uses up the extra unpack attempt once an update reaches the swap script, so a script that
+    /// can't save its result doesn't leave the version free to install unattended again.
+    /// </summary>
+    /// <param name="version">The version handed to the script, e.g. <c>1.2.0</c>.</param>
+    private void SpendRetry(string version)
+    {
+        if (attempts.Read() is { UnpackFailures: 1 } attempt && attempt.Version == version)
+        {
+            // Past 1, so a later unpack failure can't count back up to an unused retry.
+            attempts.Write(attempt with { UnpackFailures = 2 });
+        }
+    }
+
+    /// <summary>
+    /// Updates the attempt record after a failed preparation. A record of what the swap script did with
+    /// this version is kept, so a failed copy still stops unattended retries. A failure that won't fix itself is
+    /// recorded so the launch check doesn't retry it on every start; a transient one from a menu
+    /// click forgets an earlier such record, so the launch check tries again.
+    /// </summary>
+    /// <param name="version">The version that failed, e.g. <c>1.2.0</c>.</param>
+    /// <param name="ex">Why it failed.</param>
+    /// <param name="interactive">True when started from the menu.</param>
+    private void RecordInstallFailure(string version, Exception ex, bool interactive)
+    {
+        UpdateAttempt? last = attempts.Read() is { } attempt && attempt.Version == version ? attempt : null;
+        if (last is not null && last.Outcome != UpdateAttempt.PrepareFailed)
+        {
+            return;
+        }
+
+        if (!IsTransient(ex))
+        {
+            int unpackFailures = ex is UpdateUnpackException ? (last?.UnpackFailures ?? 0) + 1 : 0;
+            // Reported: true, as the caller tells the user at once.
+            attempts.Write(new UpdateAttempt(version, UpdateAttempt.PrepareFailed, Reported: true, UnpackFailures: unpackFailures));
+        }
+        else if (interactive && last is not null)
+        {
+            attempts.Clear();
+        }
+    }
+
+    /// <summary>
     /// Whether an install failure may well not happen next time: a network or file error, or a
-    /// timeout. A release file the server says isn't there, a bad checksum, a broken zip or an
-    /// unwritable install folder won't fix itself.
+    /// timeout. A release file the server says isn't there, a bad checksum, a zip that can't be
+    /// unpacked (but see <see cref="FailedBefore"/>) or an unwritable install folder won't fix itself.
     /// </summary>
     /// <param name="ex">Why the install failed.</param>
     /// <returns>True when the next launch check should try the same version again.</returns>

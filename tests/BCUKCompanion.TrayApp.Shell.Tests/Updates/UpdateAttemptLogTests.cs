@@ -12,6 +12,30 @@ public sealed class UpdateAttemptLogTests : IDisposable
     public void Dispose() => Directory.Delete(folder, recursive: true);
 
     [Fact]
+    public void Clear_ForgetsTheRecord()
+    {
+        var log = new UpdateAttemptLog(Path.Combine(folder, "update-result.json"));
+        log.Write(new UpdateAttempt("1.2.0", UpdateAttempt.PrepareFailed));
+
+        log.Clear();
+
+        Assert.Null(log.Read());
+    }
+
+    [Fact]
+    public void Clear_FileThatCantBeDeleted_IsIgnored()
+    {
+        // A folder at the record's path can't be deleted as a file.
+        string path = Path.Combine(folder, "update-result.json");
+        Directory.CreateDirectory(path);
+        var log = new UpdateAttemptLog(path);
+
+        log.Clear();
+
+        Assert.True(Directory.Exists(path));
+    }
+
+    [Fact]
     public void MarkReported_RewritesTheRecordAsReported()
     {
         var log = new UpdateAttemptLog(Path.Combine(folder, "update-result.json"));

@@ -22,6 +22,10 @@ internal sealed class UpdateInstaller(
     /// <summary>Starts the swap script's process; tests replace it to check what would run.</summary>
     internal Action<ProcessStartInfo> StartProcess { get; init; } = startInfo => Process.Start(startInfo)?.Dispose();
 
+    /// <summary>What tells one attempt's work folder from another's; tests replace it to force a clash.</summary>
+    internal Func<string> NewAttemptStamp { get; init; } = () =>
+        $"{DateTime.UtcNow.ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture)}-{Guid.NewGuid().ToString("N")[..8]}";
+
     /// <summary>Downloads <paramref name="update"/> and starts the script that swaps it in, without a cancellation token (see the other overload).</summary>
     /// <param name="update">The release to download and install.</param>
     /// <returns>A task that completes once the swap script has been started.</returns>
@@ -49,7 +53,13 @@ internal sealed class UpdateInstaller(
         string workDir = Path.Combine(
             Path.GetTempPath(),
             $"{dataFolderName}.Update",
-            $"v{update.Version.ToString(3)}-{DateTime.UtcNow.ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture)}-{Guid.NewGuid().ToString("N")[..8]}");
+            $"v{update.Version.ToString(3)}-{NewAttemptStamp()}");
+        // Never reused, so never deleted below: it may hold an earlier attempt's backup.
+        if (Directory.Exists(workDir))
+        {
+            throw new IOException($"The update's work folder already exists ({workDir}).");
+        }
+
         var request = new ApplyUpdateRequest(
             Environment.ProcessId, Path.Combine(workDir, "files"), installDir, exePath, workDir, update.Version.ToString(3), resultFile);
 
@@ -119,7 +129,8 @@ internal sealed class UpdateInstaller(
     /// <param name="zipPath">The downloaded, checksum-verified release zip.</param>
     /// <param name="stagingDir">The empty folder to extract it into.</param>
     /// <param name="exeName">The running executable's file name, e.g. <c>MyApp.exe</c>.</param>
-    /// <exception cref="InvalidDataException">The zip couldn't be unpacked, or doesn't contain <paramref name="exeName"/> at its root.</exception>
+    /// <exception cref="UpdateUnpackException">The zip couldn't be unpacked.</exception>
+    /// <exception cref="InvalidDataException">The zip doesn't contain <paramref name="exeName"/> at its root.</exception>
     internal static void ExtractAndVerify(string zipPath, string stagingDir, string exeName)
     {
         Extract(zipPath, stagingDir);
@@ -130,13 +141,13 @@ internal sealed class UpdateInstaller(
     }
 
     /// <summary>
-    /// Unpacks the zip, reporting any failure as a broken release. The zip has already passed its
-    /// checksum, and a defect in it surfaces as the same <see cref="IOException"/> a passing disk
-    /// problem would, which would be downloaded and retried at every launch.
+    /// Unpacks the zip, reporting any failure as an <see cref="UpdateUnpackException"/>. The zip has
+    /// already passed its checksum, and a defect in it surfaces as the same <see cref="IOException"/>
+    /// a passing disk problem would, so the updater limits retries rather than guessing which it was.
     /// </summary>
     /// <param name="zipPath">The downloaded release zip.</param>
     /// <param name="stagingDir">The folder to extract it into.</param>
-    /// <exception cref="InvalidDataException">Unpacking failed; the inner exception says why.</exception>
+    /// <exception cref="UpdateUnpackException">Unpacking failed; the inner exception says why.</exception>
     private static void Extract(string zipPath, string stagingDir)
     {
         try
@@ -145,7 +156,7 @@ internal sealed class UpdateInstaller(
         }
         catch (Exception ex)
         {
-            throw new InvalidDataException($"The downloaded update couldn't be unpacked: {ex.Message}", ex);
+            throw new UpdateUnpackException($"The downloaded update couldn't be unpacked: {ex.Message}", ex);
         }
     }
 
