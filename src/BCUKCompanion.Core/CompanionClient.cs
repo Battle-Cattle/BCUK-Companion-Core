@@ -52,6 +52,7 @@ public sealed class CompanionClient : IDisposable
     /// that. <see cref="Logout"/> raises it on the calling thread before returning. <see cref="LogoutAsync"/> and
     /// <see cref="DiscardRejectedToken"/> raise it on a thread-pool thread, possibly after they've returned, so a
     /// slow subscriber can't hold them or the next connection up. A subscriber that throws is traced and skipped.
+    /// Only those subscribed when the logout happens hear of it.
     /// </summary>
     public event EventHandler<EventArgs>? LoggedOut;
 
@@ -265,19 +266,28 @@ public sealed class CompanionClient : IDisposable
     public void Logout()
     {
         DiscardTokenAndStop();
-        RaiseLoggedOut();
+        RaiseLoggedOut(LoggedOut);
     }
 
     /// <summary>Test seam: the most recent background raise of <see cref="LoggedOut"/>, completed once its subscribers have returned.</summary>
     internal Task LoggedOutDispatch { get; private set; } = Task.CompletedTask;
 
+    /// <summary>Test seam: queues the background raise of <see cref="LoggedOut"/>, so a test can choose when it runs.</summary>
+    internal Func<Action, Task> QueueLoggedOut { get; set; } = Task.Run;
+
     /// <summary>Raises <see cref="LoggedOut"/> on a thread-pool thread, keeping its subscribers off the caller's path.</summary>
-    private void RaiseLoggedOutInBackground() => LoggedOutDispatch = Task.Run(RaiseLoggedOut);
+    private void RaiseLoggedOutInBackground()
+    {
+        // Read now, so a handler added for a later login can't be told of this logout.
+        EventHandler<EventArgs>? subscribers = LoggedOut;
+        LoggedOutDispatch = QueueLoggedOut(() => RaiseLoggedOut(subscribers));
+    }
 
     /// <summary>Raises <see cref="LoggedOut"/>, isolating each subscriber so the others still run after one throws.</summary>
-    private void RaiseLoggedOut() =>
+    /// <param name="subscribers">The handlers subscribed when the logout happened.</param>
+    private void RaiseLoggedOut(EventHandler<EventArgs>? subscribers) =>
         SubscriberInvoker.Raise(
-            LoggedOut, this, EventArgs.Empty, ex => System.Diagnostics.Trace.TraceError("A LoggedOut subscriber threw: {0}", ex));
+            subscribers, this, EventArgs.Empty, ex => System.Diagnostics.Trace.TraceError("A LoggedOut subscriber threw: {0}", ex));
 
     /// <summary>The part of <see cref="Logout"/> done under the token store lock; its callers raise <see cref="LoggedOut"/> once they've released it.</summary>
     private void DiscardTokenAndStop()

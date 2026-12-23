@@ -167,6 +167,31 @@ public class CompanionClientTests
     }
 
     [Fact]
+    public async Task ASubscriberAddedAfterLogoutAsyncReturns_IsNotToldOfThatLogout()
+    {
+        var handler = new FakeHttpMessageHandler(System.Net.HttpStatusCode.OK, """{"ok":true}""");
+        using var client = new CompanionClient(new Uri("https://bot.example.com"), new FakeTokenStore(), new HttpClient(handler));
+        Action? queued = null;
+        client.QueueLoggedOut = raise =>
+        {
+            queued = raise;
+            return Task.CompletedTask;
+        };
+        int earlier = 0;
+        int later = 0;
+        client.LoggedOut += (_, _) => earlier++;
+        client.SetManualToken("abc123");
+
+        await client.LogoutAsync();
+        client.LoggedOut += (_, _) => later++;
+        Assert.NotNull(queued);
+        queued();
+
+        Assert.Equal(1, earlier);
+        Assert.Equal(0, later);
+    }
+
+    [Fact]
     public async Task ABlockingLoggedOutSubscriber_DoesNotHoldUpLogoutAsync()
     {
         var handler = new FakeHttpMessageHandler(System.Net.HttpStatusCode.OK, """{"ok":true}""");
