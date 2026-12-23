@@ -220,11 +220,15 @@ internal sealed class CompanionUpdater
         string version = update.Version.ToString(3);
         try
         {
-            await install(update, () => SpendRetry(version, interactive));
+            await install(update, () => SpendRetry(version));
         }
         catch (Exception ex)
         {
-            RecordInstallFailure(version, ex, interactive);
+            // An unconfirmed record is left as it is: rewriting or clearing it could free a used-up retry.
+            if (ex is not AttemptNotConfirmedException)
+            {
+                RecordInstallFailure(version, ex, interactive);
+            }
             ReportInstallFailure(update, ex, interactive);
             return;
         }
@@ -238,16 +242,20 @@ internal sealed class CompanionUpdater
     /// the script starts, so no file work sits between that and the shutdown it's waiting for.
     /// </summary>
     /// <param name="version">The version about to be handed to the script, e.g. <c>1.2.0</c>.</param>
-    /// <param name="interactive">True when the user asked for the install, which then goes ahead even if the record can't be saved.</param>
-    /// <exception cref="IOException">The record couldn't be saved on an unattended install.</exception>
-    private void SpendRetry(string version, bool interactive)
+    /// <exception cref="AttemptNotConfirmedException">
+    /// The record couldn't be read, or the used-up attempt couldn't be saved, so the script mustn't start.
+    /// </exception>
+    private void SpendRetry(string version)
     {
-        if (attempts.Read() is { UnpackFailures: 1 } attempt && attempt.Version == version
-            // Past 1, so a later unpack failure can't count back up to an unused retry.
-            && !attempts.Write(attempt with { UnpackFailures = 2 })
-            && !interactive)
+        if (!attempts.TryRead(out UpdateAttempt? attempt))
         {
-            throw new IOException("Couldn't record the attempt, so the update wasn't started.");
+            throw new AttemptNotConfirmedException();
+        }
+
+        // Past 1, so a later unpack failure can't count back up to an unused retry.
+        if (attempt is { UnpackFailures: 1 } && attempt.Version == version && !attempts.Write(attempt with { UnpackFailures = 2 }))
+        {
+            throw new AttemptNotConfirmedException();
         }
     }
 
@@ -335,4 +343,8 @@ internal sealed class CompanionUpdater
             ui.OpenUrl(update.ReleasePageUrl);
         }
     }
+
+    /// <summary>The attempt record couldn't be read or saved, so the swap script wasn't started.</summary>
+    private sealed class AttemptNotConfirmedException()
+        : IOException("Couldn't check or save the record of this attempt, so the update wasn't started.");
 }

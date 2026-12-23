@@ -17,11 +17,12 @@ public sealed class CompanionUpdaterTests : IDisposable
 
     public void Dispose()
     {
-        File.Delete(resultFile);
-        if (Directory.Exists(resultFile + ".tmp"))
+        foreach (string folder in new[] { resultFile, resultFile + ".tmp" }.Where(Directory.Exists))
         {
-            Directory.Delete(resultFile + ".tmp");
+            Directory.Delete(folder);
         }
+
+        File.Delete(resultFile);
     }
 
     private void RecordAttempt(string json) => File.WriteAllText(resultFile, json);
@@ -190,33 +191,42 @@ public sealed class CompanionUpdaterTests : IDisposable
         Assert.Equal(2, installs.Count);
     }
 
-    [Fact]
-    public async Task AnUnattendedRetryThatCantBeRecorded_IsNotStarted()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ARetryThatCantBeRecorded_IsNotStartedAndStaysAvailable(bool interactive)
     {
         RecordAttempt("""{"version":"1.1.0","outcome":"prepareFailed","reported":true,"unpackFailures":1}""");
         // A folder where the temp file goes makes every save fail.
         Directory.CreateDirectory(resultFile + ".tmp");
+        ui.ConfirmAnswer = true;
 
-        await CreateUpdater(new GatedHandler(HttpStatusCode.OK, ReleaseJson("v1.1.0"))).RunAsync(interactive: false);
+        await CreateUpdater(new GatedHandler(HttpStatusCode.OK, ReleaseJson("v1.1.0"))).RunAsync(interactive);
 
         Assert.Equal(0, launches);
         Assert.Equal(0, ui.Shutdowns);
-        Assert.Equal(
-            ("Update failed", "Couldn't install v1.1.0: Couldn't record the attempt, so the update wasn't started."),
-            ui.Balloons[^1]);
+        Assert.Contains("the update wasn't started", interactive ? Assert.Single(ui.Warnings) : ui.Balloons[^1].Text);
+        // Once it can be saved again, the launch check gets its one attempt.
+        Directory.Delete(resultFile + ".tmp");
+        await CreateUpdater(new GatedHandler(HttpStatusCode.OK, ReleaseJson("v1.1.0"))).RunAsync(interactive: false);
+        await CreateUpdater(new GatedHandler(HttpStatusCode.OK, ReleaseJson("v1.1.0"))).RunAsync(interactive: false);
+        Assert.Equal(1, launches);
     }
 
-    [Fact]
-    public async Task AManualRetryThatCantBeRecorded_GoesAhead()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ARecordThatCantBeRead_StopsTheHandOff(bool interactive)
     {
-        RecordAttempt("""{"version":"1.1.0","outcome":"prepareFailed","reported":true,"unpackFailures":1}""");
-        Directory.CreateDirectory(resultFile + ".tmp");
+        // A folder at the record's path can't be read as a file.
+        Directory.CreateDirectory(resultFile);
         ui.ConfirmAnswer = true;
 
-        await CreateUpdater(new GatedHandler(HttpStatusCode.OK, ReleaseJson("v1.1.0"))).RunAsync(interactive: true);
+        await CreateUpdater(new GatedHandler(HttpStatusCode.OK, ReleaseJson("v1.1.0"))).RunAsync(interactive);
 
-        Assert.Equal(1, launches);
-        Assert.Equal(1, ui.Shutdowns);
+        Assert.Single(installs);
+        Assert.Equal(0, launches);
+        Assert.Equal(0, ui.Shutdowns);
     }
 
     // Once the extra attempt is used, neither a transient nor another lasting failure gives it back.
