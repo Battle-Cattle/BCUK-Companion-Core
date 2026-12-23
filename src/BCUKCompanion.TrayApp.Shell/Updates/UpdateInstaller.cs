@@ -199,10 +199,19 @@ internal sealed class UpdateInstaller(
                 $new = "$ResultFile.swap"
                 @{ version = $Version; outcome = $Outcome; workDir = $WorkDir; reported = $false } |
                     ConvertTo-Json | Out-File -FilePath $new -Encoding utf8 -Force
-                if (Test-Path -LiteralPath $ResultFile -PathType Leaf) {
-                    [System.IO.File]::Replace($new, $ResultFile, [NullString]::Value)
-                } else {
-                    [System.IO.File]::Move($new, $ResultFile)
+                # The swap is retried, in case antivirus or another reader briefly holds the record.
+                for ($attempt = 1; $attempt -le 10; $attempt++) {
+                    try {
+                        if (Test-Path -LiteralPath $ResultFile -PathType Leaf) {
+                            [System.IO.File]::Replace($new, $ResultFile, [NullString]::Value)
+                        } else {
+                            [System.IO.File]::Move($new, $ResultFile)
+                        }
+                        return
+                    } catch {
+                        if ($attempt -eq 10) { throw }
+                        Start-Sleep -Seconds 1
+                    }
                 }
             } catch { }
         }

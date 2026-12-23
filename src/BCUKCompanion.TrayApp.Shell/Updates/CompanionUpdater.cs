@@ -149,7 +149,7 @@ internal sealed class CompanionUpdater
         try
         {
             var update = await FindUpdateAsync(interactive);
-            if (update is not null && (interactive ? ConfirmInstall(update) : !FailedBefore(update)))
+            if (update is not null && (interactive ? ConfirmInstall(update) : MayInstallUnattended(update)))
             {
                 await InstallAsync(update, interactive);
             }
@@ -195,15 +195,25 @@ internal sealed class CompanionUpdater
     }
 
     /// <summary>
-    /// Whether the last install attempt was this same version and failed. The launch check skips
-    /// such a release rather than retrying it on every start; "Check for updates..." still offers it.
-    /// A release that couldn't be unpacked once gets one more try, as the cause may have passed.
+    /// Whether the launch check may install <paramref name="update"/> without asking. It doesn't when the last
+    /// attempt at this version failed, so it isn't retried on every start; "Check for updates..." still offers it.
+    /// A release that couldn't be unpacked once gets one more try, as the cause may have passed. Nor does it when
+    /// the record can't be read, which it tells the user, as nothing else would show why the app isn't updating.
     /// </summary>
     /// <param name="update">The release the launch check found.</param>
-    /// <returns>True when the last recorded attempt failed to install this version, or the record can't be read.</returns>
-    private bool FailedBefore(AvailableUpdate update) =>
-        !attempts.TryRead(out UpdateAttempt? attempt)
-        || (attempt is { Succeeded: false, UnpackFailures: not 1 } && attempt.Version == update.Version.ToString(3));
+    /// <returns>True when the record was read and doesn't show a lasting failure of this version.</returns>
+    private bool MayInstallUnattended(AvailableUpdate update)
+    {
+        if (!attempts.TryRead(out UpdateAttempt? attempt))
+        {
+            ui.ShowBalloon(
+                "Update skipped",
+                $"Couldn't read {attempts.Path}, so v{update.Version} wasn't installed. Download: {update.ReleasePageUrl}");
+            return false;
+        }
+
+        return !(attempt is { Succeeded: false, UnpackFailures: not 1 } && attempt.Version == update.Version.ToString(3));
+    }
 
     /// <summary>Asks the user whether to install <paramref name="update"/> now.</summary>
     /// <param name="update">The newer release found by the check.</param>
@@ -219,12 +229,19 @@ internal sealed class CompanionUpdater
     {
         ui.ShowBalloon($"Updating {displayName}", $"Downloading v{update.Version}. The app will restart when it's ready.");
         string version = update.Version.ToString(3);
+        UpdateAttempt? beforeSpend = null;
         try
         {
-            await install(update, () => SpendRetry(version));
+            await install(update, () => beforeSpend = SpendRetry(version));
         }
         catch (Exception ex)
         {
+            // The script never started, so the extra attempt used up for it is given back.
+            if (beforeSpend is not null)
+            {
+                attempts.Write(beforeSpend);
+            }
+
             // An unconfirmed record is left as it is: rewriting or clearing it could free a used-up retry.
             if (ex is not AttemptNotConfirmedException)
             {
@@ -243,10 +260,11 @@ internal sealed class CompanionUpdater
     /// the script starts, so no file work sits between that and the shutdown it's waiting for.
     /// </summary>
     /// <param name="version">The version about to be handed to the script, e.g. <c>1.2.0</c>.</param>
+    /// <returns>The record as it was before the attempt was used up, or null when there was none to use.</returns>
     /// <exception cref="AttemptNotConfirmedException">
     /// The record couldn't be read, or the used-up attempt couldn't be saved, so the script mustn't start.
     /// </exception>
-    private void SpendRetry(string version)
+    private UpdateAttempt? SpendRetry(string version)
     {
         if (!attempts.TryRead(out UpdateAttempt? attempt))
         {
@@ -254,10 +272,17 @@ internal sealed class CompanionUpdater
         }
 
         // Past 1, so a later unpack failure can't count back up to an unused retry.
-        if (attempt is { UnpackFailures: 1 } && attempt.Version == version && !attempts.Write(attempt with { UnpackFailures = 2 }))
+        if (attempt is not { UnpackFailures: 1 } || attempt.Version != version)
+        {
+            return null;
+        }
+
+        if (!attempts.Write(attempt with { UnpackFailures = 2 }))
         {
             throw new AttemptNotConfirmedException();
         }
+
+        return attempt;
     }
 
     /// <summary>
@@ -317,7 +342,7 @@ internal sealed class CompanionUpdater
     /// <summary>
     /// Whether an install failure may well not happen next time: a network or file error, or a
     /// timeout. A release file the server says isn't there, a bad checksum, a zip that can't be
-    /// unpacked (but see <see cref="FailedBefore"/>) or an unwritable install folder won't fix itself.
+    /// unpacked (but see <see cref="MayInstallUnattended"/>) or an unwritable install folder won't fix itself.
     /// </summary>
     /// <param name="ex">Why the install failed.</param>
     /// <returns>True when the next launch check should try the same version again.</returns>
