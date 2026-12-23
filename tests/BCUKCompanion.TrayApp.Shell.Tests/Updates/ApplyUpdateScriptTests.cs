@@ -91,6 +91,21 @@ public sealed class ApplyUpdateScriptTests : IDisposable
         Assert.Equal(earlier, new UpdateAttemptLog(resultFile).Read());
     }
 
+    [SkippableFact]
+    public async Task ARecordThatIsBrieflyInTheWay_IsStillReplaced()
+    {
+        // A folder at the record's path makes the swap fail until it's gone.
+        Directory.CreateDirectory(resultFile);
+        Task<int> exit = WaitForExitAsync(StartScript(ExitedProcessId()));
+        await WaitForFileAsync(resultFile + ".swap");
+        await Task.Delay(TimeSpan.FromSeconds(2));
+        Directory.Delete(resultFile);
+
+        Assert.Equal(0, await exit);
+
+        AssertOutcome(UpdateAttempt.Installed);
+    }
+
     private UpdateAttempt WriteEarlierRecord()
     {
         var earlier = new UpdateAttempt("1.2.0", UpdateAttempt.PrepareFailed, Reported: true, UnpackFailures: 2);

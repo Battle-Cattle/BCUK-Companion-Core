@@ -36,7 +36,7 @@ public sealed class CompanionUpdaterTests : IDisposable
         }
         """;
 
-    private CompanionUpdater CreateUpdater(HttpMessageHandler handler, AppVersion? current = null, Exception? installError = null, UpdateAttemptLog? attempts = null)
+    private CompanionUpdater CreateUpdater(HttpMessageHandler handler, AppVersion? current = null, Exception? installError = null, UpdateAttemptLog? attempts = null, Exception? startError = null)
     {
         var checker = new GitHubReleaseUpdateChecker("Battle-Cattle", "App", current ?? V100, new HttpClient(handler));
         return new CompanionUpdater(
@@ -50,6 +50,11 @@ public sealed class CompanionUpdaterTests : IDisposable
                 }
 
                 beforeLaunch();
+                if (startError is not null)
+                {
+                    return Task.FromException(startError);
+                }
+
                 launches++;
                 return Task.CompletedTask;
             },
@@ -245,6 +250,22 @@ public sealed class CompanionUpdaterTests : IDisposable
             .RunAsync(interactive: false);
 
         Assert.Empty(installs);
+        var balloon = Assert.Single(ui.Balloons);
+        Assert.Contains(resultFile, balloon.Text);
+        Assert.Contains("releases/tag/v1.1.0", balloon.Text);
+    }
+
+    [Fact]
+    public async Task AScriptThatFailsToStart_DoesNotUseUpTheExtraAttempt()
+    {
+        RecordAttempt("""{"version":"1.1.0","outcome":"prepareFailed","reported":true,"unpackFailures":1}""");
+        await CreateUpdater(new GatedHandler(HttpStatusCode.OK, ReleaseJson("v1.1.0")), startError: new IOException("No PowerShell."))
+            .RunAsync(interactive: false);
+
+        await CreateUpdater(new GatedHandler(HttpStatusCode.OK, ReleaseJson("v1.1.0"))).RunAsync(interactive: false);
+
+        Assert.Equal(2, installs.Count);
+        Assert.Equal(1, launches);
     }
 
     [Fact]
