@@ -52,7 +52,8 @@ public sealed class CompanionClient : IDisposable
     /// that. <see cref="Logout"/> raises it on the calling thread before returning. <see cref="LogoutAsync"/> and
     /// <see cref="DiscardRejectedToken"/> raise it on a thread-pool thread, possibly after they've returned, so a
     /// slow subscriber can't hold them or the next connection up. A subscriber that throws is traced and skipped.
-    /// Only those subscribed when the logout happens hear of it.
+    /// Only those subscribed when the logout happens hear of it, and unsubscribing afterwards doesn't cancel a raise
+    /// that's still pending: a handler that uses disposable state must check it's still there.
     /// </summary>
     public event EventHandler<EventArgs>? LoggedOut;
 
