@@ -135,6 +135,21 @@ public class CompanionClientTests
     }
 
     [Fact]
+    public async Task AThrowingLoggedOutSubscriber_StopsNeitherTheRevokeNorTheOtherSubscribers()
+    {
+        var handler = new FakeHttpMessageHandler(System.Net.HttpStatusCode.OK, """{"ok":true}""");
+        using var client = new CompanionClient(new Uri("https://bot.example.com"), new FakeTokenStore(), new HttpClient(handler));
+        int reached = 0;
+        client.LoggedOut += (_, _) => throw new InvalidOperationException("Boom.");
+        client.LoggedOut += (_, _) => reached++;
+        client.SetManualToken("abc123");
+
+        Assert.Equal(LogoutResult.Revoked, await client.LogoutAsync());
+
+        Assert.Equal(1, reached);
+    }
+
+    [Fact]
     public async Task LogoutAsyncClearsTheTokenAndRevokesItOnTheBot()
     {
         var tokenStore = new FakeTokenStore();

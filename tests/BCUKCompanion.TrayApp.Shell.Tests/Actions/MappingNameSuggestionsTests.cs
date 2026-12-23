@@ -110,6 +110,21 @@ public sealed class MappingNameSuggestionsTests : IDisposable
     }
 
     [Fact]
+    public async Task StopFollowing_DropsAnExistingSubscription()
+    {
+        CompanionClient client = Client(Answering());
+        var suggestions = new MappingNameSuggestions(new EventActionMappingsEditor([]), () => client);
+        int stale = 0;
+        suggestions.LabelsStale = () => stale++;
+        await Refresh(suggestions)!;
+
+        suggestions.StopFollowing();
+        client.Logout();
+
+        Assert.Equal(0, stale);
+    }
+
+    [Fact]
     public async Task LoggingOut_DropsWhatWasKnownAboutTheRewards()
     {
         var old = new EventActionMapping("Hydrate", []) { RewardId = "9" };

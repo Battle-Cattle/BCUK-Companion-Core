@@ -49,9 +49,9 @@ public sealed class CompanionClient : IDisposable
 
     /// <summary>
     /// Raised after this client has discarded its token, on whichever thread did so, so anything showing what was
-    /// fetched with it can drop that.
+    /// fetched with it can drop that. A subscriber that throws is traced and skipped, so it can't fail the logout.
     /// </summary>
-    public event EventHandler? LoggedOut;
+    public event EventHandler<EventArgs>? LoggedOut;
 
     /// <summary>The live event stream: subscribe to its events before calling <see cref="StartListening"/>.</summary>
     public CompanionEventStream Events { get; }
@@ -263,8 +263,13 @@ public sealed class CompanionClient : IDisposable
     public void Logout()
     {
         DiscardTokenAndStop();
-        LoggedOut?.Invoke(this, EventArgs.Empty);
+        RaiseLoggedOut();
     }
+
+    /// <summary>Raises <see cref="LoggedOut"/>, isolating each subscriber so revoking the token still happens after one throws.</summary>
+    private void RaiseLoggedOut() =>
+        SubscriberInvoker.Raise(
+            LoggedOut, this, EventArgs.Empty, ex => System.Diagnostics.Trace.TraceError("A LoggedOut subscriber threw: {0}", ex));
 
     /// <summary>The part of <see cref="Logout"/> done under the token store lock; its callers raise <see cref="LoggedOut"/> once they've released it.</summary>
     private void DiscardTokenAndStop()
@@ -308,7 +313,7 @@ public sealed class CompanionClient : IDisposable
             DiscardTokenAndStop();
         }
 
-        LoggedOut?.Invoke(this, EventArgs.Empty);
+        RaiseLoggedOut();
         return true;
     }
 
@@ -332,7 +337,7 @@ public sealed class CompanionClient : IDisposable
             DiscardTokenAndStop();
         }
 
-        LoggedOut?.Invoke(this, EventArgs.Empty);
+        RaiseLoggedOut();
 
         return token is null ? Task.FromResult(LogoutResult.NoToken) : _api.RevokeTokenAsync(token, cancellationToken);
     }
