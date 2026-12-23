@@ -160,13 +160,23 @@ CompanionTrayApplication.Run(new CompanionTrayAppOptions
 - `DisplayName` is the app's name in the tray tooltip, window titles and
   the shell's own balloons and messages (default `"BCUK Companion"`).
 
+### Loops
+
+A mapping can repeat part of its actions: add **Start loop** (1-100 times),
+the actions to repeat, then **End loop**. Loops can be nested. A marker with no
+partner, or a count out of range, is reported as a failed action and the
+actions inside run once. There's nothing to register: Core's
+`EventActionTypeRegistry` already knows both kinds. An app on an older version
+shows them as unrecognized actions and runs the rest once.
+
 ### Settings window and action editors
 
 Subclass `EventActionMappingsWindow<TConfig>` (in `BCUKCompanion.TrayApp.Actions`)
 for the "Event Mappings" tab, the Test button and saving. For the Add/Edit
 Action dialog, override `CreateActionEditors()` to return one
 `EventActionEditor` per integration (a category with its own parameter
-controls); the shell appends a built-in editor for Core's `DelayAction` and
+controls); the shell appends built-in editors for Core's `DelayAction`,
+`LoopStartAction` and `LoopEndAction`, and
 validates each built action against `BuildContext()`. `BuildFooter()` gives
 the standard status-text-plus-Save bar, and `RemoveActions(predicate)` strips
 actions from every mapping (e.g. those targeting a deleted device).

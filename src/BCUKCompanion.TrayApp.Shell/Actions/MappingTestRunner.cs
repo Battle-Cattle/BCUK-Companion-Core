@@ -4,7 +4,7 @@ namespace BCUKCompanion.TrayApp.Actions;
 
 /// <summary>What a test run of a mapping produced, for <see cref="EventActionMappingsWindow{TConfig}"/> to show.</summary>
 /// <param name="Status">The one-line status to show once the run ends.</param>
-/// <param name="Report">Each action's description and result, one per line; null when there's nothing to report.</param>
+/// <param name="Report">Each action's description and result, one per line (repeats counted); null when there's nothing to report.</param>
 /// <param name="Caption">The caption to show <paramref name="Report"/> under; null when there's no report.</param>
 internal sealed record MappingTestOutcome(string Status, string? Report = null, string? Caption = null);
 
@@ -49,7 +49,7 @@ internal sealed class MappingTestRunner
             }
 
             var context = _buildContext();
-            report = string.Join("\n", result.ActionResults.Select(r =>
+            report = Summarize(result.ActionResults.Select(r =>
                 $"{r.Action.Describe(context)}: {(r.Success ? "OK" : r.ErrorMessage ?? "Failed")}"));
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -66,4 +66,10 @@ internal sealed class MappingTestRunner
             report,
             $"Test results: {result.RewardTitle}");
     }
+
+    /// <summary>Lists each distinct line once, with how often it occurred, so a long loop doesn't overflow the results box.</summary>
+    /// <param name="lines">One line per action result, in run order.</param>
+    /// <returns>The distinct lines in the order they first occurred, one per row.</returns>
+    private static string Summarize(IEnumerable<string> lines) =>
+        string.Join("\n", lines.GroupBy(line => line).Select(g => g.Count() == 1 ? g.Key : $"{g.Key} (x{g.Count()})"));
 }

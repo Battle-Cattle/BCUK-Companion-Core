@@ -30,27 +30,84 @@ public sealed class PreparedEventDispatch
     public IReadOnlySet<string> Devices { get; }
 
     /// <summary>
-    /// Runs the actions in order. One whose devices couldn't be read isn't run, since no device was
-    /// reserved for it, and gets a failed result instead.
+    /// Runs the actions in order, repeating those between a <see cref="LoopStartAction"/> and its
+    /// <see cref="LoopEndAction"/>. One whose devices couldn't be read isn't run, since no device was
+    /// reserved for it, and gets a failed result instead. A loop marker only gets a result when it
+    /// fails (no partner, or a bad count), and the actions it would have repeated then run once.
     /// </summary>
     /// <param name="cancellationToken">Passed to each action and checked before each one; cancelling stops the run and propagates.</param>
-    /// <returns>A task whose result holds one result per action run, in order; empty when there are none.</returns>
+    /// <returns>A task whose result holds one result per action run (so one per pass of a loop), in order; empty when none ran.</returns>
     public async Task<EventDispatchResult> RunAsync(CancellationToken cancellationToken = default)
     {
-        // Sequential, not parallel: a Delay action only delays the actions queued after it.
         var results = new List<EventActionResult>(_actions.Count);
-        for (var i = 0; i < _actions.Count; i++)
+        await RunRangeAsync(0, _actions.Count, LoopStructure.Pair(_actions), results, cancellationToken).ConfigureAwait(false);
+        return new EventDispatchResult(_name, results);
+    }
+
+    /// <summary>Runs the actions from <paramref name="from"/> up to, not including, <paramref name="to"/>.</summary>
+    /// <param name="from">The position of the first action to run.</param>
+    /// <param name="to">The position to stop before.</param>
+    /// <param name="loops">The paired loop markers' positions (see <see cref="LoopStructure.Pair"/>).</param>
+    /// <param name="results">Where each result is added.</param>
+    /// <param name="cancellationToken">The caller's cancellation.</param>
+    /// <returns>A task that completes once the actions have run.</returns>
+    private async Task RunRangeAsync(
+        int from, int to, IReadOnlyDictionary<int, int> loops, List<EventActionResult> results, CancellationToken cancellationToken)
+    {
+        // Sequential, not parallel: a Delay action only delays the actions queued after it.
+        for (var i = from; i < to; i++)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var action = _actions[i];
+            if (action is LoopStartAction or LoopEndAction)
+            {
+                i = await RunLoopMarkerAsync(i, loops, results, cancellationToken).ConfigureAwait(false);
+                continue;
+            }
 
             // Not null here: only a dispatch with no actions is created without a context.
             results.Add(_deviceErrors.TryGetValue(i, out var error)
                 ? new EventActionResult(action, false, error)
                 : await ExecuteActionAsync(action, _context!, cancellationToken).ConfigureAwait(false));
         }
+    }
 
-        return new EventDispatchResult(_name, results);
+    /// <summary>Handles a loop marker: a valid, paired start runs its loop; a broken marker adds a failed result.</summary>
+    /// <param name="index">The marker's position.</param>
+    /// <param name="loops">The paired loop markers' positions.</param>
+    /// <param name="results">Where each result is added.</param>
+    /// <param name="cancellationToken">The caller's cancellation.</param>
+    /// <returns>A task whose result is the position of the last action dealt with: the loop's end once it has run, else <paramref name="index"/>.</returns>
+    private async Task<int> RunLoopMarkerAsync(
+        int index, IReadOnlyDictionary<int, int> loops, List<EventActionResult> results, CancellationToken cancellationToken)
+    {
+        var marker = _actions[index];
+        var paired = loops.TryGetValue(index, out var partner);
+        if (marker is not LoopStartAction start)
+        {
+            if (!paired)
+            {
+                results.Add(new EventActionResult(marker, false, LoopStructure.MissingStartError));
+            }
+
+            return index;
+        }
+
+        // Not null here: a marker exists, so a context was built.
+        var errors = start.Validate(_context!);
+        if (!paired || errors.Count > 0)
+        {
+            results.Add(new EventActionResult(start, false, paired ? string.Join("; ", errors) : LoopStructure.MissingEndError));
+            return index;
+        }
+
+        for (var pass = 0; pass < start.Count; pass++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            await RunRangeAsync(index + 1, partner, loops, results, cancellationToken).ConfigureAwait(false);
+        }
+
+        return partner;
     }
 
     /// <summary>The union of the devices the actions declare, noting in <see cref="_deviceErrors"/> those that couldn't say.</summary>

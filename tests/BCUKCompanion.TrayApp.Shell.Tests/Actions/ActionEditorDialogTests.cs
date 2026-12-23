@@ -88,6 +88,37 @@ public sealed class ActionEditorDialogTests
     }
 
     [SkippableFact]
+    public void LoopEditors_BuildLoadAndReject()
+    {
+        WindowsOnly.Skip();
+        WpfTest.Run(() =>
+        {
+            var start = new LoopStartActionEditor();
+            Assert.Equal("Start loop", start.DisplayName);
+            Assert.False(start.IsPreferredForNewAction);
+            Assert.True(start.CanEdit(new LoopStartAction()));
+            Assert.False(start.CanEdit(new LoopEndAction()));
+            Assert.Equal(2, Assert.IsType<LoopStartAction>(start.TryBuild(out _)).Count);
+
+            start.Load(new LoopStartAction { Count = 7 });
+            Assert.Equal("7", WpfTest.All<TextBox>(start.View).Single().Text);
+            Assert.Equal(7, Assert.IsType<LoopStartAction>(start.TryBuild(out _)).Count);
+
+            WpfTest.All<TextBox>(start.View).Single().Text = "2.5";
+            Assert.Null(start.TryBuild(out var error));
+            Assert.Equal("Enter a whole number of times, e.g. 3.", error);
+
+            var end = new LoopEndActionEditor();
+            Assert.Equal("End loop", end.DisplayName);
+            Assert.False(end.IsPreferredForNewAction);
+            Assert.True(end.CanEdit(new LoopEndAction()));
+            Assert.False(end.CanEdit(new LoopStartAction()));
+            end.Load(new LoopEndAction());
+            Assert.IsType<LoopEndAction>(end.TryBuild(out _));
+        });
+    }
+
+    [SkippableFact]
     public void Dialog_ForANewAction_PicksThePreferredEditorAndReturnsItsAction()
     {
         WindowsOnly.Skip();

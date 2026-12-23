@@ -39,6 +39,17 @@ public sealed class MappingTestRunnerTests
     }
 
     [Fact]
+    public async Task ALoopedAction_IsReportedOnceWithACount()
+    {
+        var mapping = new EventActionMapping(
+            "Lights", [new LoopStartAction { Count = 3 }, new StubAction(kind: "on"), new LoopEndAction()]);
+
+        MappingTestOutcome outcome = await Runner(mapping).RunAsync(mapping);
+
+        Assert.Equal("on: OK (x3)", outcome.Report);
+    }
+
+    [Fact]
     public async Task AMappingWithNoActions_SaysNothingWasDispatched()
     {
         var mapping = new EventActionMapping("Lights", []);
