@@ -46,11 +46,17 @@ public abstract class EventActionConfigStore<TConfig> where TConfig : new()
     /// <exception cref="InvalidOperationException">The action wouldn't load again, e.g. because its kind isn't registered.</exception>
     public IEventAction CopyAction(IEventAction action)
     {
+        // Not through JSON, which would reformat the text it's saved back as.
+        if (action is UnrecognizedEventAction unread)
+        {
+            return new UnrecognizedEventAction(unread.Kind, unread.RawJson, unread.Reason);
+        }
+
         var json = JsonSerializer.Serialize(action, serializerOptions);
         // Not null: the converter handles JSON null itself and never returns null.
         var copy = JsonSerializer.Deserialize<IEventAction>(json, serializerOptions)!;
-        return copy is UnrecognizedEventAction unrecognized && action is not UnrecognizedEventAction
-            ? throw new InvalidOperationException(unrecognized.Reason)
+        return copy is UnrecognizedEventAction failed
+            ? throw new InvalidOperationException(failed.Reason)
             : copy;
     }
 
