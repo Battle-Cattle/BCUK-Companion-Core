@@ -168,6 +168,51 @@ public sealed class EventActionMappingsEditor
         return ReplaceActions(mapping, newActions);
     }
 
+    /// <summary>Inserts <paramref name="actions"/> into <paramref name="mapping"/>'s actions, starting at <paramref name="index"/>.</summary>
+    /// <param name="mapping">The mapping to update.</param>
+    /// <param name="index">The zero-based position the first inserted action takes; the action count appends.</param>
+    /// <param name="actions">The actions to insert, in run order.</param>
+    /// <returns>The updated mapping, or null if <paramref name="mapping"/> is no longer in the list.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="index"/> is past the end of the mapping's actions.</exception>
+    public EventActionMapping? InsertActions(EventActionMapping mapping, int index, IEnumerable<IEventAction> actions)
+    {
+        var newActions = mapping.Actions.ToList();
+        newActions.InsertRange(index, actions);
+        return ReplaceActions(mapping, newActions);
+    }
+
+    /// <summary>Removes the actions at <paramref name="indices"/> from <paramref name="mapping"/>.</summary>
+    /// <param name="mapping">The mapping to update.</param>
+    /// <param name="indices">The zero-based positions of the actions to remove, in any order.</param>
+    /// <returns>The updated mapping, or null if <paramref name="mapping"/> is no longer in the list.</returns>
+    public EventActionMapping? RemoveActionsAt(EventActionMapping mapping, IReadOnlyCollection<int> indices) =>
+        ReplaceActions(mapping, mapping.Actions.Where((_, i) => !indices.Contains(i)).ToList());
+
+    /// <summary>
+    /// Moves the actions at <paramref name="indices"/> one step, keeping their order. Nothing moves
+    /// when any of them is already at that end of the list.
+    /// </summary>
+    /// <param name="mapping">The mapping to update.</param>
+    /// <param name="indices">The distinct zero-based positions of the actions to move, in any order.</param>
+    /// <param name="offset">-1 to move them up (earlier), 1 to move them down (later).</param>
+    /// <returns>The updated mapping, whose moved actions are at each index plus <paramref name="offset"/>; null if nothing moved.</returns>
+    public EventActionMapping? MoveActions(EventActionMapping mapping, IReadOnlyCollection<int> indices, int offset)
+    {
+        if (indices.Count == 0 || indices.Min() + offset < 0 || indices.Max() + offset >= mapping.Actions.Count)
+        {
+            return null;
+        }
+
+        var newActions = mapping.Actions.ToList();
+        // The one nearest the destination goes first, so each swaps with an action that isn't moving.
+        foreach (var index in indices.OrderBy(i => -offset * i))
+        {
+            (newActions[index], newActions[index + offset]) = (newActions[index + offset], newActions[index]);
+        }
+
+        return ReplaceActions(mapping, newActions);
+    }
+
     /// <summary>
     /// Removes every action matching <paramref name="shouldRemove"/> from every mapping — e.g. the
     /// actions targeting a device that was just deleted. Mappings with nothing removed are left as they are.

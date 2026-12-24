@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using BCUKCompanion.Core;
 using BCUKCompanion.Core.Actions;
 using BCUKCompanion.TrayApp.Actions;
@@ -256,6 +257,161 @@ public sealed class EventActionMappingsWindowTests : IDisposable
         });
     }
 
+    private static DelayAction Delay(double seconds) => new() { DelaySeconds = seconds };
+
+    private static string[] Rows(TestWindow window) => [.. window.ActionList.Items.Cast<object>().Select(i => i.ToString() ?? string.Empty)];
+
+    private static int[] Selection(TestWindow window) =>
+        [.. window.ActionList.SelectedItems.Cast<object>().Select(window.ActionList.Items.IndexOf).Order()];
+
+    private static void SelectActions(TestWindow window, params int[] indices)
+    {
+        window.ActionList.SelectedItems.Clear();
+        foreach (var index in indices)
+        {
+            window.ActionList.SelectedItems.Add(window.ActionList.Items[index]);
+        }
+    }
+
+    private static bool Press(TestWindow window, Key key, ModifierKeys modifiers = ModifierKeys.None)
+    {
+        window.HeldModifiers = () => modifiers;
+        var source = PresentationSource.FromVisual(window) ?? throw new InvalidOperationException("The window isn't shown.");
+        var args = new KeyEventArgs(Keyboard.PrimaryDevice, source, 0, key) { RoutedEvent = UIElement.PreviewKeyDownEvent };
+        window.ActionList.RaiseEvent(args);
+        return args.Handled;
+    }
+
+    private static TestWindow Shown(TestWindow window)
+    {
+        window.ShowActivated = false;
+        window.ShowInTaskbar = false;
+        window.Show();
+        window.Select(0);
+        return window;
+    }
+
+    [SkippableFact]
+    public void MoveAndDuplicate_ActOnTheSelectionAndKeepItSelected()
+    {
+        WindowsOnly.Skip();
+        WpfTest.Run(() =>
+        {
+            var window = Shown(new TestWindow(store, Config(Mapping("Hydrate", Delay(1), Delay(2), Delay(3)))));
+
+            foreach (var button in new[] { "Duplicate", "Move Up" })
+            {
+                window.Click(button);
+            }
+
+            Assert.Equal("Select an action to move.", window.Status);
+
+            SelectActions(window, 1, 2);
+            window.Click("Move Up");
+            Assert.Equal(["Delay 2s", "Delay 3s", "Delay 1s"], Rows(window));
+            Assert.Equal([0, 1], Selection(window));
+            window.Click("Move Up");
+            Assert.Equal(["Delay 2s", "Delay 3s", "Delay 1s"], Rows(window));
+            window.Click("Move Down");
+            Assert.Equal(["Delay 1s", "Delay 2s", "Delay 3s"], Rows(window));
+
+            SelectActions(window, 0, 2);
+            window.Click("Duplicate");
+            Assert.Equal(["Delay 1s", "Delay 2s", "Delay 3s", "Delay 1s", "Delay 3s"], Rows(window));
+            Assert.Equal([3, 4], Selection(window));
+            var actions = window.CurrentMappings[0].Actions;
+            Assert.NotSame(actions[0], actions[3]);
+            window.Close();
+        });
+    }
+
+    [SkippableFact]
+    public void Duplicate_OfAnActionThatCantBeCopied_SaysSo()
+    {
+        WindowsOnly.Skip();
+        WpfTest.Run(() =>
+        {
+            var window = Shown(new TestWindow(store, Config(Mapping("Hydrate", new StubAction()))));
+            SelectActions(window, 0);
+
+            window.Click("Duplicate");
+
+            Assert.StartsWith("Couldn't duplicate: ", window.Status);
+            Assert.Single(Rows(window));
+            window.Close();
+        });
+    }
+
+    [SkippableFact]
+    public void AddAction_InsertsBelowTheSelection_AndEditNeedsExactlyOne()
+    {
+        WindowsOnly.Skip();
+        WpfTest.Run(() =>
+        {
+            var window = Shown(new TestWindow(store, Config(Mapping("Hydrate", Delay(1), Delay(2)))));
+            var edit = WpfTest.Button(window, "Edit Action");
+
+            SelectActions(window, 0);
+            Assert.True(edit.IsEnabled);
+            window.AnswerDialogWithDelay("5");
+            window.Click("Add Action");
+            Assert.Equal(["Delay 1s", "Delay 5s", "Delay 2s"], Rows(window));
+            Assert.Equal([1], Selection(window));
+
+            SelectActions(window, 0, 2);
+            Assert.False(edit.IsEnabled);
+            window.Click("Remove Action");
+            Assert.Equal(["Delay 5s"], Rows(window));
+            window.Close();
+        });
+    }
+
+    [SkippableFact]
+    public void Shortcuts_DuplicateMoveAndRemove()
+    {
+        WindowsOnly.Skip();
+        WpfTest.Run(() =>
+        {
+            var window = Shown(new TestWindow(store, Config(Mapping("Hydrate", Delay(1), Delay(2)))));
+            SelectActions(window, 0);
+
+            Assert.True(Press(window, Key.D, ModifierKeys.Control));
+            Assert.Equal(["Delay 1s", "Delay 1s", "Delay 2s"], Rows(window));
+            Assert.True(Press(window, Key.Down, ModifierKeys.Alt));
+            Assert.Equal(["Delay 1s", "Delay 2s", "Delay 1s"], Rows(window));
+            Assert.True(Press(window, Key.Up, ModifierKeys.Alt));
+            Assert.Equal([1], Selection(window));
+            Assert.False(Press(window, Key.Down));
+            Assert.True(Press(window, Key.Delete));
+            Assert.Equal(["Delay 1s", "Delay 2s"], Rows(window));
+            window.Close();
+        });
+    }
+
+    [SkippableFact]
+    public void DoubleClick_OnARowEditsIt_ButNotElsewhere()
+    {
+        WindowsOnly.Skip();
+        WpfTest.Run(() =>
+        {
+            var window = Shown(new TestWindow(store, Config(Mapping("Hydrate", Delay(1)))));
+            window.UpdateLayout();
+            SelectActions(window, 0);
+            window.AnswerDialogWithDelay("8");
+
+            void DoubleClick(UIElement target) => target.RaiseEvent(
+                new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left) { RoutedEvent = Control.MouseDoubleClickEvent, Source = target });
+
+            DoubleClick(window.ActionList);
+            Assert.Equal(["Delay 1s"], Rows(window));
+
+            var row = (ListBoxItem)window.ActionList.ItemContainerGenerator.ContainerFromIndex(0);
+            DoubleClick(row);
+            Assert.Equal(["Delay 8s"], Rows(window));
+            window.Close();
+        });
+    }
+
     [SkippableFact]
     public void Test_RunsTheMappingAndReportsEachAction()
     {
@@ -335,7 +491,7 @@ public sealed class EventActionMappingsWindowTests : IDisposable
             // The run is on a worker thread, so give it time to reach the first action.
             await WpfTest.WaitUntil(() => first.Runs > 0);
             Assert.Equal(1, first.Runs);
-            foreach (var label in new[] { "Test", "Save", "Add Mapping", "Remove Mapping", "Add Action", "Edit Action", "Remove Action" })
+            foreach (var label in new[] { "Test", "Save", "Add Mapping", "Remove Mapping", "Add Action", "Edit Action", "Remove Action", "Duplicate", "Move Up", "Move Down" })
             {
                 Assert.False(WpfTest.All<Button>(window).Single(b => Equals(b.Content, label)).IsEnabled, label);
             }
