@@ -79,18 +79,26 @@ public abstract partial class EventActionMappingsWindow<TConfig>
         var hadFocus = ActionsList.IsKeyboardFocusWithin;
         KeepSelection(updated);
         RefreshActionsList();
+        if (hadFocus)
+        {
+            FocusActionRow(selection);
+        }
+
+        // Selected after the focus: with a real keyboard, focusing a row can change which rows are selected.
+        ActionsList.SelectedItems.Clear();
         foreach (var index in selection.Where(i => i < ActionsList.Items.Count))
         {
             ActionsList.SelectedItems.Add(ActionsList.Items[index]);
         }
+    }
 
-        if (hadFocus)
-        {
-            // Replacing the rows drops focus, which would stop the next shortcut reaching the list.
-            ActionsList.UpdateLayout();
-            var row = selection.Count > 0 ? ActionsList.ItemContainerGenerator.ContainerFromIndex(selection[0]) as UIElement : null;
-            (row ?? ActionsList).Focus();
-        }
+    /// <summary>Puts keyboard focus back on the first row to be selected, or the list; replacing the rows drops it, which would stop the next shortcut.</summary>
+    /// <param name="selection">The positions about to be selected.</param>
+    private void FocusActionRow(IReadOnlyList<int> selection)
+    {
+        ActionsList.UpdateLayout();
+        var row = selection.Count > 0 ? ActionsList.ItemContainerGenerator.ContainerFromIndex(selection[0]) as UIElement : null;
+        (row ?? ActionsList).Focus();
     }
 
     /// <summary>Adds an action, from the Add Action dialog, below the last selected one, or at the end.</summary>
