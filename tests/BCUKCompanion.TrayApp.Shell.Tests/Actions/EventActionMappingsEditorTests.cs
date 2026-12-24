@@ -219,4 +219,56 @@ public class EventActionMappingsEditorTests
 
         Assert.Null(editor.FindOrAdd("Drink", EventActionTriggerKind.Command, LiveRewards)!.RewardId);
     }
+
+    private static EventActionMappingsEditor EditorWithDelays() =>
+        new([new EventActionMapping("Hydrate", [.. Enumerable.Range(1, 4).Select(i => new DelayAction { DelaySeconds = i })])]);
+
+    private static double[] Delays(EventActionMappingsEditor editor) =>
+        [.. editor.Mappings[0].Actions.Cast<DelayAction>().Select(a => a.DelaySeconds)];
+
+    [Fact]
+    public void InsertActions_PutsThemAtTheIndex()
+    {
+        var editor = EditorWithDelays();
+
+        editor.InsertActions(editor.Mappings[0], 1, [new DelayAction { DelaySeconds = 9 }]);
+
+        Assert.Equal([1, 9, 2, 3, 4], Delays(editor));
+    }
+
+    [Fact]
+    public void RemoveActionsAt_RemovesEveryListedPosition()
+    {
+        var editor = EditorWithDelays();
+
+        editor.RemoveActionsAt(editor.Mappings[0], [2, 0]);
+
+        Assert.Equal([2, 4], Delays(editor));
+    }
+
+    [Theory]
+    [InlineData(new[] { 1, 2 }, -1, new double[] { 2, 3, 1, 4 })]
+    [InlineData(new[] { 1, 2 }, 1, new double[] { 1, 4, 2, 3 })]
+    [InlineData(new[] { 3, 1 }, -1, new double[] { 2, 1, 4, 3 })]
+    public void MoveActions_MovesThemOneStepInOrder(int[] indices, int offset, double[] expected)
+    {
+        var editor = EditorWithDelays();
+
+        Assert.NotNull(editor.MoveActions(editor.Mappings[0], indices, offset));
+
+        Assert.Equal(expected, Delays(editor));
+    }
+
+    [Theory]
+    [InlineData(new[] { 0, 2 }, -1)]
+    [InlineData(new[] { 1, 3 }, 1)]
+    [InlineData(new int[0], 1)]
+    public void MoveActions_DoesNothingAtTheEndsOrWithNoSelection(int[] indices, int offset)
+    {
+        var editor = EditorWithDelays();
+
+        Assert.Null(editor.MoveActions(editor.Mappings[0], indices, offset));
+
+        Assert.Equal([1, 2, 3, 4], Delays(editor));
+    }
 }

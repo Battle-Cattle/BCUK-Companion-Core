@@ -38,6 +38,29 @@ public abstract class EventActionConfigStore<TConfig> where TConfig : new()
     public string ConfigFilePath { get; }
 
     /// <summary>
+    /// Makes a separate copy of <paramref name="action"/>, as saving and loading it would, so
+    /// changing one never changes the other. An <see cref="UnrecognizedEventAction"/> is copied as it was read.
+    /// </summary>
+    /// <param name="action">The action to copy.</param>
+    /// <returns>The copy.</returns>
+    /// <exception cref="InvalidOperationException">The action wouldn't load again, e.g. because its kind isn't registered.</exception>
+    public IEventAction CopyAction(IEventAction action)
+    {
+        // Not through JSON, which would reformat the text it's saved back as.
+        if (action is UnrecognizedEventAction unread)
+        {
+            return new UnrecognizedEventAction(unread.Kind, unread.RawJson, unread.Reason);
+        }
+
+        var json = JsonSerializer.Serialize(action, serializerOptions);
+        // Not null: the converter handles JSON null itself and never returns null.
+        var copy = JsonSerializer.Deserialize<IEventAction>(json, serializerOptions)!;
+        return copy is UnrecognizedEventAction failed
+            ? throw new InvalidOperationException(failed.Reason)
+            : copy;
+    }
+
+    /// <summary>
     /// Reads the config file: <see cref="CreateWhenMissing"/> supplies the config when there's no
     /// file yet, a corrupt file is backed up to <c>.bak</c> and replaced by a new
     /// <typeparamref name="TConfig"/>, and every result passes through <see cref="OnLoaded"/>. A

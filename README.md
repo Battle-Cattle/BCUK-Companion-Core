@@ -162,6 +162,11 @@ CompanionTrayApplication.Run(new CompanionTrayAppOptions
 
 ### Loops
 
+In the mappings tab, **Add Action** inserts below the selected action (at the
+end when none is selected), **Duplicate**, **Move Up** and **Move Down** work
+on the selection, and double-clicking an action edits it. Ctrl+click and
+Shift+click select several; Delete, Ctrl+D and Alt+Up/Down are shortcuts.
+
 A mapping can repeat part of its actions: add **Start loop** (1-100 times),
 the actions to repeat, then **End loop**. Loops can be nested up to 10 deep. A marker with no
 partner, or a count out of range, is reported as a failed action and the

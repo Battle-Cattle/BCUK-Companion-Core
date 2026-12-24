@@ -34,6 +34,54 @@ public sealed class EventActionConfigStoreTests : IDisposable
     }
 
     [Fact]
+    public void CopyAction_ReturnsASeparateObjectWithTheSameValues()
+    {
+        var store = new TestConfigStore("copy", new EventActionTypeRegistry());
+        var original = new DelayAction { DelaySeconds = 2 };
+
+        var copy = Assert.IsType<DelayAction>(store.CopyAction(original));
+        copy.DelaySeconds = 9;
+
+        Assert.NotSame(original, copy);
+        Assert.Equal(2, original.DelaySeconds);
+    }
+
+    [Theory]
+    [InlineData("""{"kind":"gone","level":3}""")]
+    [InlineData("null")]
+    public void CopyAction_CopiesAnUnrecognizedActionUnchanged(string json)
+    {
+        var store = new TestConfigStore("copy", new EventActionTypeRegistry());
+        var original = new UnrecognizedEventAction("gone", json, "Unknown.");
+
+        var copy = Assert.IsType<UnrecognizedEventAction>(store.CopyAction(original));
+
+        Assert.NotSame(original, copy);
+        Assert.Equal(json, copy.RawJson);
+    }
+
+    [Fact]
+    public void CopyAction_OfAnUnregisteredKind_Throws()
+    {
+        var store = new TestConfigStore("copy", new EventActionTypeRegistry());
+
+        var ex = Assert.Throws<InvalidOperationException>(() => store.CopyAction(new UnregisteredAction()));
+
+        Assert.Contains("unregistered", ex.Message);
+    }
+
+    private sealed class UnregisteredAction : IEventAction
+    {
+        public string Kind => "unregistered";
+
+        public string Describe(IEventActionContext context) => Kind;
+
+        public IReadOnlyList<string> Validate(IEventActionContext context) => [];
+
+        public Task<bool> ExecuteAsync(IEventActionContext context, CancellationToken cancellationToken) => Task.FromResult(true);
+    }
+
+    [Fact]
     public void Constructor_RootedConfigFileName_Throws()
     {
         var rooted = Path.Combine(Path.GetPathRoot(Path.GetTempPath())!, "config.json");

@@ -34,10 +34,11 @@ public interface IEventActionMappingsConfig
 /// integration (<see cref="CreateActionEditors"/>), and window chrome (title, size, any extra
 /// tabs/panels).
 /// </summary>
-public abstract class EventActionMappingsWindow<TConfig> : Window where TConfig : IEventActionMappingsConfig, new()
+public abstract partial class EventActionMappingsWindow<TConfig> : Window where TConfig : IEventActionMappingsConfig, new()
 {
     private readonly EventActionMappingsEditor editor;
     private readonly EventActionConfigSaver<TConfig> saver;
+    private readonly EventActionConfigStore<TConfig> store;
     private readonly MappingTestRunner testRunner;
 
     private readonly Button testButton = new() { Content = "Test", Width = 80 };
@@ -125,6 +126,7 @@ public abstract class EventActionMappingsWindow<TConfig> : Window where TConfig 
         editor = new EventActionMappingsEditor(config.Mappings);
         Mappings = editor.Mappings;
         saver = new EventActionConfigSaver<TConfig>(configStore);
+        store = configStore;
         testRunner = new MappingTestRunner(new EventActionDispatcher(() => BuildConfig().Mappings, BuildContext), BuildContext);
         // A Func rather than a captured client because the tray app shell can swap out its
         // CompanionClient (e.g. on a bot-host change) after this window is created.
@@ -195,7 +197,7 @@ public abstract class EventActionMappingsWindow<TConfig> : Window where TConfig 
         return footer;
     }
 
-    /// <summary>Builds the mappings editor: the mapping list with its Add/Remove buttons, and the selected mapping's actions with Add/Edit/Remove/Test.</summary>
+    /// <summary>Builds the mappings editor: the mapping list with its Add/Remove buttons, and the selected mapping's actions with its editing buttons and Test.</summary>
     /// <returns>The tab's content: a <see cref="DockPanel"/> with the mappings on the left and their actions on the right.</returns>
     protected UIElement BuildMappingsTab()
     {
@@ -235,25 +237,16 @@ public abstract class EventActionMappingsWindow<TConfig> : Window where TConfig 
             },
         };
 
-        var addActionButton = new Button { Content = "Add Action", Width = 100, Margin = new Thickness(0, 0, 8, 0) };
-        addActionButton.Click += (_, _) => OnAddAction();
-
-        var editActionButton = new Button { Content = "Edit Action", Width = 100, Margin = new Thickness(0, 0, 8, 0) };
-        editActionButton.Click += (_, _) => OnEditAction();
-
-        var removeActionButton = new Button { Content = "Remove Action", Width = 110, Margin = new Thickness(0, 0, 8, 0) };
-        removeActionButton.Click += (_, _) => OnRemoveAction();
-
         testButton.Click += async (_, _) => await OnTestAsync().ConfigureAwait(true);
 
-        buttonsLockedByTest.AddRange([SaveButton, addMappingButton, removeMappingButton, addActionButton, editActionButton, removeActionButton, testButton]);
+        var actionButtons = BuildActionButtons();
+        buttonsLockedByTest.AddRange([SaveButton, addMappingButton, removeMappingButton, .. actionButtons, testButton]);
 
-        var actionButtonsPanel = new StackPanel
+        var actionButtonsPanel = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
+        foreach (var button in actionButtons.Append(testButton))
         {
-            Orientation = Orientation.Horizontal,
-            Margin = new Thickness(0, 0, 0, 8),
-            Children = { addActionButton, editActionButton, removeActionButton, testButton },
-        };
+            actionButtonsPanel.Children.Add(button);
+        }
 
         var rightPanel = new StackPanel
         {
@@ -377,64 +370,6 @@ public abstract class EventActionMappingsWindow<TConfig> : Window where TConfig 
         RefreshActionsList();
     }
 
-    /// <summary>Adds an action, from the Add Action dialog, to the end of the selected mapping.</summary>
-    private void OnAddAction()
-    {
-        if (MappingsList.SelectedItem is not EventActionMapping mapping)
-        {
-            StatusText.Text = "Select a mapping first.";
-            return;
-        }
-
-        if (ShowAddActionDialog() is { } action)
-        {
-            KeepSelection(editor.AppendAction(mapping, action));
-            RefreshActionsList();
-        }
-    }
-
-    /// <summary>Replaces the selected action with the Edit Action dialog's result.</summary>
-    private void OnEditAction()
-    {
-        if (MappingsList.SelectedItem is not EventActionMapping mapping)
-        {
-            StatusText.Text = "Select a mapping first.";
-            return;
-        }
-
-        if (ActionsList.SelectedItem is not ActionListItem selected)
-        {
-            StatusText.Text = "Select an action to edit.";
-            return;
-        }
-
-        var index = ActionsList.SelectedIndex;
-        if (ShowEditActionDialog(selected.Action) is { } updated)
-        {
-            KeepSelection(editor.ReplaceActionAt(mapping, index, updated));
-            RefreshActionsList();
-        }
-    }
-
-    /// <summary>Removes the selected action from its mapping.</summary>
-    private void OnRemoveAction()
-    {
-        if (MappingsList.SelectedItem is not EventActionMapping mapping)
-        {
-            StatusText.Text = "Select a mapping first.";
-            return;
-        }
-
-        if (ActionsList.SelectedItem is not ActionListItem)
-        {
-            StatusText.Text = "Select an action to remove.";
-            return;
-        }
-
-        KeepSelection(editor.RemoveActionAt(mapping, ActionsList.SelectedIndex));
-        RefreshActionsList();
-    }
-
     /// <summary>
     /// Runs the selected mapping's actions now, as if its event had arrived, and shows each
     /// action's result. One run at a time, with editing and Save disabled; closing the window cancels it.
@@ -473,6 +408,7 @@ public abstract class EventActionMappingsWindow<TConfig> : Window where TConfig 
         {
             testRun = null;
             buttonsLockedByTest.ForEach(button => button.IsEnabled = true);
+            UpdateEditButton();
         }
     }
 
