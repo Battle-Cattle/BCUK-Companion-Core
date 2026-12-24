@@ -200,7 +200,7 @@ public sealed class EventActionMappingsWindowTests : IDisposable
             var window = new TestWindow(store, Config(Mapping("Hydrate", new DelayAction())));
             var statuses = new List<string>();
 
-            foreach (var button in new[] { "Add Action", "Edit Action", "Remove Action", "Test" })
+            foreach (var button in new[] { "Add Action", "Edit Action", "Remove Action", "Duplicate", "Move Up", "Test" })
             {
                 window.Click(button);
                 statuses.Add(window.Status);
@@ -214,7 +214,8 @@ public sealed class EventActionMappingsWindowTests : IDisposable
 
             Assert.Equal(
                 [
-                    "Select a mapping first.", "Select a mapping first.", "Select a mapping first.", "Select a mapping to test.",
+                    "Select a mapping first.", "Select a mapping first.", "Select a mapping first.",
+                    "Select a mapping first.", "Select a mapping first.", "Select a mapping to test.",
                     "Select an action to edit.", "Select an action to remove.",
                 ],
                 statuses);
@@ -384,6 +385,30 @@ public sealed class EventActionMappingsWindowTests : IDisposable
             Assert.False(Press(window, Key.Down));
             Assert.True(Press(window, Key.Delete));
             Assert.Equal(["Delay 1s", "Delay 2s"], Rows(window));
+            window.Close();
+        });
+    }
+
+    [SkippableFact]
+    public void AShortcut_LeavesKeyboardFocusInTheList()
+    {
+        WindowsOnly.Skip();
+        WpfTest.Run(() =>
+        {
+            var window = new TestWindow(store, Config(Mapping("Hydrate", Delay(1), Delay(2)))) { ShowInTaskbar = false };
+            window.Show();
+            window.Activate();
+            window.Select(0);
+            window.UpdateLayout();
+            SelectActions(window, 0);
+            ((ListBoxItem)window.ActionList.ItemContainerGenerator.ContainerFromIndex(0)).Focus();
+            Assert.True(window.ActionList.IsKeyboardFocusWithin);
+
+            Press(window, Key.Down, ModifierKeys.Alt);
+            Assert.Same(window.ActionList.ItemContainerGenerator.ContainerFromIndex(1), Keyboard.FocusedElement);
+
+            Press(window, Key.Delete);
+            Assert.True(window.ActionList.IsKeyboardFocusWithin);
             window.Close();
         });
     }
