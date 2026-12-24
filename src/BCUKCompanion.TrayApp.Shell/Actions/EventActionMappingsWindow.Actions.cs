@@ -205,15 +205,19 @@ public abstract partial class EventActionMappingsWindow<TConfig>
     /// <param name="e">The click, whose source says whether it landed on a row.</param>
     private void OnActionDoubleClick(object sender, MouseButtonEventArgs e)
     {
-        if (testRun is null
-            && e.ChangedButton == MouseButton.Left
-            && SelectedActionIndices().Count == 1
-            && e.OriginalSource is DependencyObject source
-            && ItemsControl.ContainerFromElement(ActionsList, source) is ListBoxItem)
+        if (testRun is null && e.ChangedButton == MouseButton.Left && IsOnOnlySelectedRow(e.OriginalSource))
         {
             OnEditAction();
         }
     }
+
+    /// <summary>Whether <paramref name="source"/> is in a row of <see cref="ActionsList"/>, with just one action selected.</summary>
+    /// <param name="source">The element that was clicked.</param>
+    /// <returns>False for a click beside the rows, or with several actions selected.</returns>
+    private bool IsOnOnlySelectedRow(object source) =>
+        ActionsList.SelectedItems.Count == 1
+        && source is DependencyObject element
+        && ItemsControl.ContainerFromElement(ActionsList, element) is ListBoxItem;
 
     /// <summary>Delete removes, Ctrl+D duplicates and Alt+Up/Down moves, unless a test is running.</summary>
     /// <param name="sender">The actions list.</param>
