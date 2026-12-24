@@ -8,6 +8,9 @@ using Xunit;
 
 namespace BCUKCompanion.TrayApp.Tests.Actions;
 
+// Runs alone: a test here takes real keyboard focus, which is process-wide, and running it beside
+// another window's thread hung every WPF test in CI.
+[Collection(SharedShellState.Name)]
 public sealed class EventActionMappingsWindowTests : IDisposable
 {
     private readonly string folderName = $"BCUKCompanion.TrayApp.Shell.Tests.{Guid.NewGuid():N}";
