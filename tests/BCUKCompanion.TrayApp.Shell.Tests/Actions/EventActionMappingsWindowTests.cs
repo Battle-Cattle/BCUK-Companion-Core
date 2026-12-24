@@ -399,13 +399,16 @@ public sealed class EventActionMappingsWindowTests : IDisposable
             SelectActions(window, 0);
             window.AnswerDialogWithDelay("8");
 
-            void DoubleClick(UIElement target) => target.RaiseEvent(
-                new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left) { RoutedEvent = Control.MouseDoubleClickEvent, Source = target });
+            // As WPF does it: the event is raised on the list itself, its source the element clicked.
+            void DoubleClick(UIElement clicked, MouseButton button = MouseButton.Left) => window.ActionList.RaiseEvent(
+                new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, button) { RoutedEvent = Control.MouseDoubleClickEvent, Source = clicked });
 
             DoubleClick(window.ActionList);
             Assert.Equal(["Delay 1s"], Rows(window));
 
             var row = (ListBoxItem)window.ActionList.ItemContainerGenerator.ContainerFromIndex(0);
+            DoubleClick(row, MouseButton.Right);
+            Assert.Equal(["Delay 1s"], Rows(window));
             DoubleClick(row);
             Assert.Equal(["Delay 8s"], Rows(window));
             window.Close();

@@ -206,6 +206,7 @@ public abstract partial class EventActionMappingsWindow<TConfig>
     private void OnActionDoubleClick(object sender, MouseButtonEventArgs e)
     {
         if (testRun is null
+            && e.ChangedButton == MouseButton.Left
             && SelectedActionIndices().Count == 1
             && e.OriginalSource is DependencyObject source
             && ItemsControl.ContainerFromElement(ActionsList, source) is ListBoxItem)
