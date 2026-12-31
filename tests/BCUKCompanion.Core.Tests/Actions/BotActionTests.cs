@@ -179,25 +179,34 @@ public sealed class BotActionTests : IDisposable
     }
 
     [Fact]
-    public async Task AReplacementClient_CantSaveALoginWhileTheReplacedOneRecordsAJoin()
+    public void AReplacementClient_CantSaveALoginWhileTheReplacedOneRecordsAJoin()
     {
         var tokens = new HookedTokenStore("old");
         using var replaced = new CompanionClient(new Uri("https://bot.example.com"), tokens);
         using var client = new CompanionClient(new Uri("https://bot.example.com"), tokens);
         client.KeepJoinedVoiceServer(replaced);
-        Task? saving = null;
+        // A thread of its own, so a busy thread pool can't pass for a blocked save.
+        using var started = new ManualResetEventSlim();
+        var saving = new Thread(() =>
+        {
+            started.Set();
+            client.SetManualToken("new");
+        });
+        bool didStart = false;
         bool savedMidRecord = false;
         tokens.OnLoad = () =>
         {
             tokens.OnLoad = null;
-            saving = Task.Run(() => client.SetManualToken("new"));
-            savedMidRecord = saving.Wait(TimeSpan.FromMilliseconds(200));
+            saving.Start();
+            didStart = started.Wait(TimeSpan.FromSeconds(10));
+            savedMidRecord = saving.Join(TimeSpan.FromMilliseconds(200));
         };
 
         replaced.RememberJoin("1", "old");
-        await saving!;
 
+        Assert.True(didStart);
         Assert.False(savedMidRecord);
+        Assert.True(saving.Join(TimeSpan.FromSeconds(10)));
         Assert.Equal("new", tokens.Load());
     }
 

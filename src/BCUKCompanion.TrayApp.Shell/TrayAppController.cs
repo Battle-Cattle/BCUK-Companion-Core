@@ -347,8 +347,7 @@ internal sealed partial class TrayAppController : IDisposable
         }
 
         _botHost = change.NewHost;
-        _companionClient = CreateCompanionClient(_botHost);
-        _companionClient.KeepJoinedVoiceServer(oldClient);
+        _companionClient = CreateCompanionClient(_botHost, oldClient);
         _loginWindow?.UpdateCompanionClient(_companionClient, newBotHost);
         _settingsWindow?.UpdateCompanionClient(_companionClient);
         _settingsWindow?.RefreshBotHost(newBotHost);
@@ -392,8 +391,9 @@ internal sealed partial class TrayAppController : IDisposable
     /// seeds its activity stream with the last activity id shown for that host.
     /// </summary>
     /// <param name="botHost">The bot's base URL.</param>
+    /// <param name="replaced">The client the new one takes over from; null at startup.</param>
     /// <returns>The new client, not yet listening, after the host's <c>OnClientReady</c> callback has seen it.</returns>
-    private CompanionClient CreateCompanionClient(Uri botHost)
+    private CompanionClient CreateCompanionClient(Uri botHost, CompanionClient? replaced = null)
     {
         var httpClient = _environment.HttpHandler is { } handler ? new HttpClient(handler, disposeHandler: false) : null;
         var client = new CompanionClient(botHost, new DpapiFileTokenStore(AppPaths.TokenFile), httpClient)
@@ -418,6 +418,12 @@ internal sealed partial class TrayAppController : IDisposable
         // Saved only after every activity before it has been handled (see ActivityCheckpoint).
         client.Events.LastActivityEventIdChanged += (_, id) =>
             _activityCheckpoint.Save(() => _environment.Dispatcher.InvokeAsync(() => SaveLastActivityEventId(activityKey, id)).Task);
+
+        // Before the host sees the client: its callback may already make calls on it.
+        if (replaced is not null)
+        {
+            client.KeepJoinedVoiceServer(replaced);
+        }
 
         try
         {
