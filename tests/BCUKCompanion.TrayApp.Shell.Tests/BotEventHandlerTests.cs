@@ -128,6 +128,22 @@ public sealed class BotEventHandlerTests : IDisposable
     }
 
     [Fact]
+    public async Task ABotActionUsesTheClientTheEventCameFrom()
+    {
+        BotEventHandler handler = CreateHandler(new CompanionTrayAppOptions
+        {
+            CreateEventActionDispatcher = Dispatching("Lights", EventActionTriggerKind.Reward, new PlaySfxAction { Command = "horn" }),
+        });
+
+        handler.OnRedemption(client, Redemption(ackRequired: false));
+        await DrainAsync();
+
+        var (path, _) = Assert.Single(http.Requests);
+        Assert.Equal("/api/streamdeck/sfx", path);
+        Assert.DoesNotContain(balloons, b => b.Title == "Action failed");
+    }
+
+    [Fact]
     public async Task OverlappingEvents_RunTheirActionsOneAtATimeInArrivalOrder()
     {
         var gated = new GatedAction("lamp");

@@ -5,6 +5,7 @@ using BCUKCompanion.Core.Auth;
 using BCUKCompanion.Core.Events;
 using BCUKCompanion.Core.Models;
 using BCUKCompanion.Core.Tokens;
+using BCUKCompanion.TrayApp.Actions;
 using BCUKCompanion.TrayApp.Services;
 using BCUKCompanion.TrayApp.Updates;
 using BCUKCompanion.TrayApp.Views;
@@ -52,6 +53,8 @@ internal sealed partial class TrayAppController : IDisposable
     private bool _isConnected;
     // True from a sign-in start until the stream first connects: nothing opens a window by itself.
     private bool _isStartingQuietly;
+    /// <summary>What mappings windows use for bot actions; null until <see cref="Start"/>.</summary>
+    private BotActionAccess? _botAccess;
 
     /// <summary>Creates the controller; nothing starts until <see cref="Start"/>.</summary>
     /// <param name="options">The host app's identity, integrations and update settings.</param>
@@ -114,6 +117,7 @@ internal sealed partial class TrayAppController : IDisposable
             _options, DispatcherScheduler.For(_environment.Dispatcher), (title, text) => _trayIcon.ShowBalloon(title, text));
         _botHost = new Uri(_settings.BotHost);
         _companionClient = CreateCompanionClient(_botHost);
+        BotActionAccess.Current = _botAccess = new BotActionAccess(() => _companionClient, _access.Unavailable, ShowLoginWindow);
 
         // The updater's balloons go through _trayIcon, which exists by the time it shows any.
         Action<string, string> showBalloon = (title, text) => _environment.Dispatcher.Invoke(() => _trayIcon.ShowBalloon(title, text));
@@ -573,6 +577,11 @@ internal sealed partial class TrayAppController : IDisposable
     /// <summary>Disconnects, removes the tray icon and releases the single-instance lock.</summary>
     public void Dispose()
     {
+        if (ReferenceEquals(BotActionAccess.Current, _botAccess))
+        {
+            BotActionAccess.Current = null;
+        }
+
         _companionClient?.Dispose();
         _trayIcon?.Dispose();
         _singleInstanceMutex?.ReleaseMutex();

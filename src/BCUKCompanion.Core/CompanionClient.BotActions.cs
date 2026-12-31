@@ -21,6 +21,22 @@ public sealed partial class CompanionClient
 {
     private readonly BotActionsApiClient _botActions;
 
+    // The server a JoinVoiceAction last joined, and the login and logout counts then.
+    private (string GuildId, (int Logins, int Logouts) Login)? _joinedGuild;
+
+    /// <summary>
+    /// The server <see cref="Actions.LeaveVoiceAction"/> leaves: the one <see cref="Actions.JoinVoiceAction"/> last
+    /// joined with this login. Null when there isn't one.
+    /// </summary>
+    internal string? JoinedGuildId
+    {
+        get => _joinedGuild is { } joined && joined.Login == CurrentLogin ? joined.GuildId : null;
+        set => _joinedGuild = value is null ? null : (value, CurrentLogin);
+    }
+
+    /// <summary>The login and logout counts, which change whenever the saved login does.</summary>
+    private (int Logins, int Logouts) CurrentLogin => (Volatile.Read(ref _loginCount), LogoutCount);
+
     /// <summary>
     /// Raised on a thread-pool thread after one of these calls found the login expired or revoked
     /// and discarded it, so the user can be asked to log in again. The event stream reports its own

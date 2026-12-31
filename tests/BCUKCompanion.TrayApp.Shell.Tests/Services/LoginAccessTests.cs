@@ -27,6 +27,24 @@ public sealed class LoginAccessTests
     }
 
     [Fact]
+    public async Task Unavailable_SaysWhetherAnotherLoginWouldHelp()
+    {
+        var access = new LoginAccess([ApiPermissions.CompanionEvents, ApiPermissions.SfxPlay]);
+        using var client = Client(Key);
+        Assert.Null(access.Unavailable(ApiPermissions.SfxPlay));
+
+        await access.RefreshAsync(client);
+
+        var wanted = access.Unavailable(ApiPermissions.SfxPlay);
+        Assert.True(wanted?.LoginHelps);
+        Assert.Contains("Log in again", wanted?.Reason);
+        var unasked = access.Unavailable(ApiPermissions.RaffleStart);
+        Assert.False(unasked?.LoginHelps);
+        Assert.Contains("doesn't ask", unasked?.Reason);
+        Assert.Null(access.Unavailable(ApiPermissions.CompanionEvents));
+    }
+
+    [Fact]
     public async Task Refresh_ReportsWhatIsMissing_AndAnnouncesItOnce()
     {
         var access = new LoginAccess([ApiPermissions.CompanionEvents, ApiPermissions.SfxPlay]);

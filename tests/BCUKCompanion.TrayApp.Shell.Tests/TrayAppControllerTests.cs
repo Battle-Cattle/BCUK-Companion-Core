@@ -117,6 +117,24 @@ public sealed class TrayAppControllerTests : IDisposable
     }
 
     [SkippableFact]
+    public void Start_OffersBotActionsItsLogin_UntilDisposed()
+    {
+        WindowsOnly.Skip();
+        WpfTest.Run(() =>
+        {
+            var controller = Controller();
+            Assert.True(controller.Start());
+            var access = BCUKCompanion.TrayApp.Actions.BotActionAccess.Current;
+            Assert.NotNull(access);
+            Assert.Same(controller.Client, access.Client);
+
+            controller.Dispose();
+
+            Assert.Null(BCUKCompanion.TrayApp.Actions.BotActionAccess.Current);
+        });
+    }
+
+    [SkippableFact]
     public void HostCallbacksThatThrow_DontStopStartup()
     {
         WindowsOnly.Skip();

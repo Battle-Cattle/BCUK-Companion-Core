@@ -177,6 +177,27 @@ public sealed class ActionEditorDialogTests
     }
 
     [SkippableFact]
+    public void Dialog_RefusesATriggerCommandForACommandMapping()
+    {
+        WindowsOnly.Skip();
+        WpfTest.Run(() =>
+        {
+            var editor = new StubEditor("stub") { Build = () => (new TriggerCommandAction { CommandId = 4 }, null) };
+            var dialog = new EventActionEditDialog([editor], new EmptyContext(), null, EventActionTriggerKind.Command);
+            string error = string.Empty;
+
+            var result = WpfTest.ShowDialog(dialog, window =>
+            {
+                WpfTest.Click(window, "OK");
+                error = WpfTest.Texts(window).Last();
+            });
+
+            Assert.NotEqual(true, result);
+            Assert.Equal(TriggerCommandAction.CommandLoopError, error);
+        });
+    }
+
+    [SkippableFact]
     public void Dialog_ExplainsWhyItCantBuildOrAccept_AndClearsOnCategoryChange()
     {
         WindowsOnly.Skip();

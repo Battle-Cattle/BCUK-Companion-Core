@@ -48,8 +48,8 @@ this repo.
 
    ```xml
    <ItemGroup>
-     <PackageReference Include="BCUKCompanion.Core" Version="0.27.0" />
-     <PackageReference Include="BCUKCompanion.TrayApp.Shell" Version="0.25.0" />
+     <PackageReference Include="BCUKCompanion.Core" Version="0.28.0" />
+     <PackageReference Include="BCUKCompanion.TrayApp.Shell" Version="0.26.0" />
    </ItemGroup>
    ```
 
@@ -180,6 +180,20 @@ event stream (an empty list counts as events only). A missing permission (`Compa
 unapproved server (`CompanionServerApprovalException`) leaves the user logged
 in; only an expired or revoked key logs them out.
 
+### Bot actions
+
+The mappings window's **BCUK bot** category adds these actions to any mapping: Play SFX, Join voice, Leave voice,
+Trigger command, Set command (enable, disable or toggle), Start raffle and Play shared video. They're registered by
+`EventActionTypeRegistry`, so there's nothing to add, but each needs its permission in `Permissions` (see above).
+
+- **Trigger command** isn't allowed in a command mapping, since commands could trigger each other forever. One
+  written into the config by hand fails instead of running.
+- **Leave voice** leaves the server this app last joined, or else the one the user is in voice in.
+- **Play shared video** fails unless an overlay was sent the video, so a cooldown counts as a failure.
+
+The shell gives these actions its logged-in client for `CreateEventActionDispatcher` mappings and the Test button.
+An app running its own dispatch adds `new CompanionClientActionContext(() => client)` to its context.
+
 ### Loops
 
 In the mappings tab, **Add Action** inserts below the selected action (at the
@@ -202,7 +216,8 @@ Subclass `EventActionMappingsWindow<TConfig>` (in `BCUKCompanion.TrayApp.Actions
 for the "Event Mappings" tab, the Test button and saving. For the Add/Edit
 Action dialog, override `CreateActionEditors()` to return one
 `EventActionEditor` per integration (a category with its own parameter
-controls); the shell appends built-in editors for Core's `DelayAction`,
+controls); the shell appends built-in editors for Core's `DelayAction`, the
+bot actions,
 `LoopStartAction` and `LoopEndAction`, and
 validates each built action against `BuildContext()`. `BuildFooter()` gives
 the standard status-text-plus-Save bar, and `RemoveActions(predicate)` strips

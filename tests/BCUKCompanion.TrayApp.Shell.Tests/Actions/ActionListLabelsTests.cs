@@ -23,4 +23,17 @@ public sealed class ActionListLabelsTests
             ["End loop - no Start loop", "Start loop (2 times)", "    Delay 1s", "End loop", "Start loop (3 times) - no End loop"],
             labels);
     }
+
+    [Fact]
+    public void For_FlagsBotActionsThatCantRun()
+    {
+        IEventAction[] actions = [new TriggerCommandAction { CommandName = "hug" }, new LeaveVoiceAction(), new DelayAction { DelaySeconds = 1 }];
+
+        Assert.Equal(
+            [$"Trigger command hug - unavailable: {TriggerCommandAction.CommandLoopError}", "Leave voice - unavailable: no voice", "Delay 1s"],
+            ActionListLabels.For(actions, new EmptyContext(), EventActionTriggerKind.Command, _ => "no voice"));
+        Assert.Equal(
+            ["Trigger command hug", "Leave voice", "Delay 1s"],
+            ActionListLabels.For(actions, new EmptyContext()));
+    }
 }

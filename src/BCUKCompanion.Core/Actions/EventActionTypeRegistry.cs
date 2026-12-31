@@ -20,13 +20,20 @@ public sealed class EventActionTypeRegistry
     private readonly ConcurrentDictionary<string, Type> kindToType = new(StringComparer.Ordinal);
     private readonly ReadOnlyDictionary<string, Type> registeredKinds;
 
-    /// <summary>Creates a registry with Core's own <see cref="DelayAction"/>, <see cref="LoopStartAction"/> and <see cref="LoopEndAction"/> already registered.</summary>
+    /// <summary>Creates a registry with Core's own actions already registered: <see cref="DelayAction"/>, the loop markers and every <see cref="BotAction"/>.</summary>
     public EventActionTypeRegistry()
     {
         registeredKinds = new ReadOnlyDictionary<string, Type>(kindToType);
         Register(DelayAction.ActionKind, typeof(DelayAction));
         Register(LoopStartAction.ActionKind, typeof(LoopStartAction));
         Register(LoopEndAction.ActionKind, typeof(LoopEndAction));
+        Register<PlaySfxAction>(PlaySfxAction.ActionKind);
+        Register<JoinVoiceAction>(JoinVoiceAction.ActionKind);
+        Register<LeaveVoiceAction>(LeaveVoiceAction.ActionKind);
+        Register<TriggerCommandAction>(TriggerCommandAction.ActionKind);
+        Register<SetCommandAction>(SetCommandAction.ActionKind);
+        Register<StartRaffleAction>(StartRaffleAction.ActionKind);
+        Register<PlaySharedVideoAction>(PlaySharedVideoAction.ActionKind);
     }
 
     /// <summary>Registers <typeparamref name="TAction"/> under <paramref name="kind"/> (see <see cref="Register(string, Type)"/>).</summary>

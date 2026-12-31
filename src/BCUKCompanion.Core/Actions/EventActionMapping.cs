@@ -29,7 +29,7 @@ public sealed record EventActionMapping(
 {
     /// <summary>
     /// Twitch's stable id of the mapped reward, which survives a rename; null for a command mapping,
-    /// and for a reward mapping not created from a live reward. See <see cref="EventActionDispatcher.Prepare"/>.
+    /// and for a reward mapping not created from a live reward. See <see cref="EventActionDispatcher.Prepare(BCUKCompanion.Core.Models.BotEventArgs)"/>.
     /// </summary>
     public string? RewardId { get; init; }
 

@@ -97,6 +97,9 @@ public abstract partial class EventActionMappingsWindow<TConfig> : Window where 
     /// <summary>Shows a test run's per-action results, given the report and the caption; tests replace it to read them.</summary>
     internal Action<string, string> ShowTestResults { get; set; }
 
+    /// <summary>The tray app's access to the bot, for the bot actions' editor and test runs; tests replace it.</summary>
+    internal BotActionAccess? BotAccess { get; set; } = BotActionAccess.Current;
+
     /// <summary>The config the window opened with, for a subclass to read its integration-specific state from.</summary>
     protected TConfig InitialConfig { get; }
 
@@ -127,7 +130,7 @@ public abstract partial class EventActionMappingsWindow<TConfig> : Window where 
         Mappings = editor.Mappings;
         saver = new EventActionConfigSaver<TConfig>(configStore);
         store = configStore;
-        testRunner = new MappingTestRunner(new EventActionDispatcher(() => BuildConfig().Mappings, BuildContext), BuildContext);
+        testRunner = new MappingTestRunner(new EventActionDispatcher(() => BuildConfig().Mappings, BuildTestContext), BuildContext);
         // A Func rather than a captured client because the tray app shell can swap out its
         // CompanionClient (e.g. on a bot-host change) after this window is created.
         suggestions = new MappingNameSuggestions(editor, getCompanionClient);
@@ -155,9 +158,14 @@ public abstract partial class EventActionMappingsWindow<TConfig> : Window where 
     /// <returns>A context reflecting the window's current, possibly unsaved, state.</returns>
     protected abstract IEventActionContext BuildContext();
 
+    /// <summary><see cref="BuildContext"/>, plus what the built-in bot actions need to run.</summary>
+    /// <returns>The context test runs use.</returns>
+    private IEventActionContext BuildTestContext() =>
+        new CompositeEventActionContext(BuildContext(), new CompanionClientActionContext(() => BotAccess?.Client));
+
     /// <summary>
     /// The categories the Add/Edit Action dialog offers for this app's own action kinds, in
-    /// display order; the editors for Core's built-in actions (Delay, Start loop, End loop) are appended after them.
+    /// display order; the editors for Core's built-in actions (Delay, BCUK bot, Start loop, End loop) are appended after them.
     /// Called each time the dialog opens, so return new editors every time. Not needed by a
     /// subclass that overrides <see cref="ShowAddActionDialog"/>/<see cref="ShowEditActionDialog"/>.
     /// </summary>
@@ -178,8 +186,11 @@ public abstract partial class EventActionMappingsWindow<TConfig> : Window where 
     /// <returns>The action the dialog produced, or null if the user cancelled it.</returns>
     private IEventAction? ShowActionEditDialog(IEventAction? existing)
     {
-        List<EventActionEditor> editors = [.. CreateActionEditors(), new DelayActionEditor(), new LoopStartActionEditor(), new LoopEndActionEditor()];
-        var dialog = new EventActionEditDialog(editors, BuildContext(), existing) { Owner = this };
+        var kind = (MappingsList.SelectedItem as EventActionMapping)?.TriggerKind;
+        var botEditor = new BotActionEditor(BotAccess, kind ?? EventActionTriggerKind.Reward);
+        List<EventActionEditor> editors =
+            [.. CreateActionEditors(), new DelayActionEditor(), botEditor, new LoopStartActionEditor(), new LoopEndActionEditor()];
+        var dialog = new EventActionEditDialog(editors, BuildContext(), existing, kind) { Owner = this };
         return ShowDialogWindow(dialog) == true ? dialog.Result : null;
     }
 
@@ -305,7 +316,27 @@ public abstract partial class EventActionMappingsWindow<TConfig> : Window where 
     {
         base.OnActivated(e);
         RefreshMappingRows();
+        RefreshActionWarnings();
     }
+
+    /// <summary>
+    /// Redraws the actions list if its labels changed, keeping the selection: logging in again while another window
+    /// is in front changes which bot actions are available.
+    /// </summary>
+    internal void RefreshActionWarnings()
+    {
+        if (MappingsList.SelectedItem is EventActionMapping mapping
+            && !ActionLabels(mapping).SequenceEqual(ActionsList.Items.Cast<object>().Select(item => item.ToString())))
+        {
+            ShowChangedActions(mapping, SelectedActionIndices());
+        }
+    }
+
+    /// <summary>The labels of a mapping's actions, with their warnings.</summary>
+    /// <param name="mapping">The mapping.</param>
+    /// <returns>A label per action.</returns>
+    private IReadOnlyList<string> ActionLabels(EventActionMapping mapping) => ActionListLabels.For(
+        mapping.Actions, BuildContext(), mapping.TriggerKind, permission => BotAccess?.Unavailable(permission)?.Reason);
 
     /// <summary>Shows the suggestions, keeping whatever the user has typed in <see cref="RewardTitleCombo"/>.</summary>
     /// <param name="titles">The names to suggest.</param>
@@ -332,7 +363,7 @@ public abstract partial class EventActionMappingsWindow<TConfig> : Window where 
             return;
         }
 
-        var labels = ActionListLabels.For(mapping.Actions, BuildContext());
+        var labels = ActionLabels(mapping);
         ActionsList.ItemsSource = mapping.Actions
             .Select((a, i) => new ActionListItem(a, labels[i]))
             .ToList();
