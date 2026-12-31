@@ -40,6 +40,8 @@ def clean(value):
     """Returns a string from the page on one line without control characters, or "" when it isn't a string."""
     if not isinstance(value, str):
         return ""
+    # json.loads joins valid surrogate pairs, so any surrogate left is unpaired and can't be printed.
+    expect(re.search(r"[\ud800-\udfff]", value) is None, "text (it isn't valid Unicode)")
     return re.sub(r"[\x00-\x1f\x7f-\x9f\u2028\u2029\u202a-\u202e\u2066-\u2069]+", " ", value).strip()
 
 

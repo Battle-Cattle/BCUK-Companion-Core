@@ -133,6 +133,19 @@ class Command(unittest.TestCase):
         self.assertEqual(0, code)
         self.assertIn("Bind the issuer.", output)
 
+    def test_reports_text_that_cannot_be_printed_as_unread(self):
+        stack = sample()
+        stack["securityArchitectureReview"]["concerns"][0]["summary"] = "Finding \ud800 text"
+        raw = io.BytesIO()
+        output = io.TextIOWrapper(raw, encoding="utf-8")  # strict, unlike StringIO
+        with mock.patch.object(change_stack, "open_https", return_value=io.BytesIO(body(stack).encode())), \
+                mock.patch.object(change_stack, "head_of", return_value=HEAD), redirect_stdout(output):
+            code = change_stack.main(["change_stack.py", "7"])
+        output.flush()
+        self.assertEqual(1, code)
+        self.assertIn(b"isn't valid Unicode", raw.getvalue())
+        self.assertIn(b"Login changes", raw.getvalue())
+
     def test_exits_1_when_one_assessment_is_unread(self):
         stack = sample()
         stack["mergeRisk"] = {}
