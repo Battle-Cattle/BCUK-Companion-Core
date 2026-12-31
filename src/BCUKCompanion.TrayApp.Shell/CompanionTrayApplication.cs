@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Windows;
 
 namespace BCUKCompanion.TrayApp;
@@ -7,6 +8,7 @@ namespace BCUKCompanion.TrayApp;
 /// balloon notifications). Hosts call <see cref="Run"/> from a minimal Program.cs. The work is
 /// done by <see cref="TrayAppController"/>; this class only connects it to WPF.
 /// </summary>
+[ExcludeFromCodeCoverage(Justification = "The WPF entry point; a test process can't run it. TrayAppController holds the logic.")]
 public sealed class CompanionTrayApplication : System.Windows.Application
 {
     private readonly CompanionTrayAppOptions _options;
