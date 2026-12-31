@@ -32,8 +32,9 @@ public sealed partial class CompanionClient : IDisposable
 
     // Serialises every token store write (and DiscardRejectedToken's compare-and-clear) so a token
     // saved by a login finishing on another thread can't be deleted by a clear meant for the
-    // token it replaced. Lock order: this, then _lifecycleLock.
-    private readonly object _tokenStoreLock = new();
+    // token it replaced. A replacement client for the same bot takes this same lock (see
+    // KeepJoinedVoiceServer), since both use one token file. Lock order: this, then _lifecycleLock.
+    private object _tokenStoreLock = new();
     private readonly Uri _botHost;
 
     // The token the listen loop that's running right now connected with, or null between loops.

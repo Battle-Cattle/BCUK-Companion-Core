@@ -55,13 +55,16 @@ public sealed partial class CompanionClient
     /// <summary>
     /// Call on a client that replaces another for the same bot, so <see cref="Actions.LeaveVoiceAction"/> still leaves
     /// the server joined through the replaced one. Does nothing when <paramref name="replaced"/> is for a different
-    /// scheme, host or port; a server joined with another login is still never used.
+    /// scheme, host or port; a server joined with another login is still never used. Call it before using this client:
+    /// the two then also save tokens one at a time.
     /// </summary>
     /// <param name="replaced">The client this one takes over from.</param>
     public void KeepJoinedVoiceServer(CompanionClient replaced)
     {
         if (Uri.Compare(_botHost, replaced._botHost, UriComponents.SchemeAndServer, UriFormat.Unescaped, StringComparison.OrdinalIgnoreCase) == 0)
         {
+            // With one lock, a late join can't check the login, then record over a newer login's join.
+            _tokenStoreLock = replaced._tokenStoreLock;
             _voice = replaced._voice;
         }
     }

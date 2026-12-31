@@ -179,6 +179,48 @@ public sealed class BotActionTests : IDisposable
     }
 
     [Fact]
+    public async Task AReplacementClient_CantSaveALoginWhileTheReplacedOneRecordsAJoin()
+    {
+        var tokens = new HookedTokenStore("old");
+        using var replaced = new CompanionClient(new Uri("https://bot.example.com"), tokens);
+        using var client = new CompanionClient(new Uri("https://bot.example.com"), tokens);
+        client.KeepJoinedVoiceServer(replaced);
+        Task? saving = null;
+        bool savedMidRecord = false;
+        tokens.OnLoad = () =>
+        {
+            tokens.OnLoad = null;
+            saving = Task.Run(() => client.SetManualToken("new"));
+            savedMidRecord = saving.Wait(TimeSpan.FromMilliseconds(200));
+        };
+
+        replaced.RememberJoin("1", "old");
+        await saving!;
+
+        Assert.False(savedMidRecord);
+        Assert.Equal("new", tokens.Load());
+    }
+
+    /// <summary>A token store that runs a hook as the token is read.</summary>
+    private sealed class HookedTokenStore(string token) : ITokenStore
+    {
+        private volatile string? _token = token;
+
+        public Action? OnLoad { get; set; }
+
+        public string? Load()
+        {
+            string? current = _token;
+            OnLoad?.Invoke();
+            return current;
+        }
+
+        public void Save(string newToken) => _token = newToken;
+
+        public void Clear() => _token = null;
+    }
+
+    [Fact]
     public async Task ARunIsntSentUnderALoginThatReplacedItsOwn()
     {
         var handler = Ok();
