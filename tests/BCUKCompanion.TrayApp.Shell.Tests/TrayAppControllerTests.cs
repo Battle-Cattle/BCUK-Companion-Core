@@ -798,6 +798,24 @@ public sealed class TrayAppControllerTests : IDisposable
     }
 
     [SkippableFact]
+    public void AnUndiscardedLoginFromAReplacedClient_IsIgnored()
+    {
+        WindowsOnly.Skip();
+        WpfTest.Run(async () =>
+        {
+            using var controller = Controller();
+            controller.Start(["--minimized"]);
+            string before = Balloon(controller);
+
+            controller.OnRejectedLoginNotDiscarded(new object(), new IOException("locked"));
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+
+            Assert.Null(controller.LoginWindow);
+            Assert.Equal(before, Balloon(controller));
+        });
+    }
+
+    [SkippableFact]
     public void AStreamRefusedForItsPermission_SaysToLogInAgain()
     {
         WindowsOnly.Skip();

@@ -101,7 +101,7 @@ internal sealed partial class TrayAppController
     /// <summary>A rejected login couldn't be discarded, so the app still looks logged in: says so and offers a new login.</summary>
     /// <param name="sender">The client that was rejected; a replaced one is ignored.</param>
     /// <param name="failure">Why the token couldn't be discarded.</param>
-    private void OnRejectedLoginNotDiscarded(object? sender, Exception failure) =>
+    internal void OnRejectedLoginNotDiscarded(object? sender, Exception failure) =>
         _ = _environment.Dispatcher.InvokeAsync(() =>
         {
             if (!ReferenceEquals(sender, _companionClient))
