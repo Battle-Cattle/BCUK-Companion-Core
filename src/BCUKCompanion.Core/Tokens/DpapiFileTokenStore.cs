@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Text;
@@ -16,6 +17,8 @@ public sealed class DpapiFileTokenStore : ITokenStore
 
     private readonly string _filePath;
     private readonly string _tempPath;
+    // Holds a hash of the token a browser login saved; a pasted token has none.
+    private readonly string _browserMarkPath;
 
     /// <summary>Creates a store that keeps the encrypted token at <paramref name="filePath"/>.</summary>
     /// <param name="filePath">The token file's path.</param>
@@ -23,6 +26,7 @@ public sealed class DpapiFileTokenStore : ITokenStore
     {
         _filePath = filePath;
         _tempPath = filePath + ".tmp";
+        _browserMarkPath = filePath + ".browser";
     }
 
     /// <summary>Reads and decrypts the saved token.</summary>
@@ -51,6 +55,8 @@ public sealed class DpapiFileTokenStore : ITokenStore
     /// <param name="token">The companion bearer token to save.</param>
     public void Save(string token)
     {
+        // First, so a failure can only leave a token unmarked, never a pasted one marked.
+        DeleteIfFolderExists(_browserMarkPath);
         byte[] plaintext = Encoding.UTF8.GetBytes(token);
         try
         {
@@ -67,6 +73,44 @@ public sealed class DpapiFileTokenStore : ITokenStore
         }
     }
 
+    /// <summary>
+    /// Saves <paramref name="token"/> and marks it as issued by a browser login. Failing to write
+    /// the mark is only traced: the login still works, and its key just isn't revoked when replaced.
+    /// </summary>
+    /// <param name="token">The issued token.</param>
+    public void SaveFromBrowserLogin(string token)
+    {
+        Save(token);
+        try
+        {
+            AtomicFile.WriteAllBytes(_browserMarkPath, Hash(token));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Trace.TraceWarning("Couldn't note that a browser login issued the token: {0}", ex.Message);
+        }
+    }
+
+    /// <summary>Whether a browser login saved <paramref name="token"/>.</summary>
+    /// <param name="token">The saved token to ask about.</param>
+    /// <returns>True when the mark matches it; false without one, or when it can't be read.</returns>
+    public bool IsFromBrowserLogin(string token)
+    {
+        try
+        {
+            return File.Exists(_browserMarkPath) && File.ReadAllBytes(_browserMarkPath).AsSpan().SequenceEqual(Hash(token));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>The mark for a token.</summary>
+    /// <param name="token">The token.</param>
+    /// <returns>Its SHA-256 hash.</returns>
+    private static byte[] Hash(string token) => SHA256.HashData(Encoding.UTF8.GetBytes(token));
+
     /// <summary>Deletes the saved token file, and any temp copy an interrupted <see cref="Save"/> left behind.</summary>
     public void Clear()
     {
@@ -75,6 +119,7 @@ public sealed class DpapiFileTokenStore : ITokenStore
         // throws if the folder itself is missing (nothing was ever saved).
         DeleteIfFolderExists(_filePath);
         DeleteIfFolderExists(_tempPath);
+        DeleteIfFolderExists(_browserMarkPath);
     }
 
     /// <summary>Deletes <paramref name="path"/>; a missing file or folder is not an error.</summary>

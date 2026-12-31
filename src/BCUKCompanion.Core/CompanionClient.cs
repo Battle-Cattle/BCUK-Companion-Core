@@ -245,15 +245,24 @@ public sealed partial class CompanionClient : IDisposable
 
         lock (_tokenStoreLock)
         {
-            SaveLogin(token);
+            SaveLogin(token, fromBrowser: false);
         }
     }
 
     /// <summary>Saves a new login and counts it; call with the token store lock held.</summary>
     /// <param name="token">The new login's token.</param>
-    private void SaveLogin(string token)
+    /// <param name="fromBrowser">Whether a browser login issued it to this app, rather than the user pasting it.</param>
+    private void SaveLogin(string token, bool fromBrowser)
     {
-        _tokenStore.Save(token);
+        if (fromBrowser)
+        {
+            _tokenStore.SaveFromBrowserLogin(token);
+        }
+        else
+        {
+            _tokenStore.Save(token);
+        }
+
         Interlocked.Increment(ref _loginCount);
     }
 

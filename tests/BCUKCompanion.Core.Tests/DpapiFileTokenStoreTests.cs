@@ -35,6 +35,40 @@ public class DpapiFileTokenStoreTests
 
     [SkippableFact]
     [Trait("Platform", "Windows")]
+    public void OnlyABrowserLoginsTokenIsRememberedAsOne()
+    {
+        Skip.IfNot(OperatingSystem.IsWindows(), "DPAPI is only supported on Windows.");
+
+        string path = Path.Combine(Path.GetTempPath(), $"bcuk-companion-test-{Guid.NewGuid()}.bin");
+        var store = new DpapiFileTokenStore(path);
+        try
+        {
+            store.SaveFromBrowserLogin("issued");
+            Assert.Equal("issued", store.Load());
+            Assert.True(new DpapiFileTokenStore(path).IsFromBrowserLogin("issued"));
+            Assert.False(store.IsFromBrowserLogin("other"));
+
+            // Pasting the very same token means it's now shared.
+            store.Save("issued");
+            Assert.False(store.IsFromBrowserLogin("issued"));
+
+            store.SaveFromBrowserLogin("issued");
+            using (new FileStream(path + ".browser", FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                Assert.False(store.IsFromBrowserLogin("issued"));
+            }
+
+            store.Clear();
+            Assert.False(File.Exists(path + ".browser"));
+        }
+        finally
+        {
+            store.Clear();
+        }
+    }
+
+    [SkippableFact]
+    [Trait("Platform", "Windows")]
     public void ALockedTokenFileMakesLoadThrowButNotIsLoggedIn()
     {
         Skip.IfNot(OperatingSystem.IsWindows(), "DPAPI is only supported on Windows.");

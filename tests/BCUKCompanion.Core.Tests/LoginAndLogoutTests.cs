@@ -52,10 +52,27 @@ public sealed class LoginAndLogoutTests
     }
 
     [Fact]
+    public async Task LoginWithBrowserAsync_LeavesAPastedKeyAlone()
+    {
+        var store = new FakeTokenStore();
+        var bot = new RouteRecorder();
+        using var client = new CompanionClient(BotHost, store, new HttpClient(bot));
+        client.SetManualToken("pasted");
+        using var browser = new FakeBrowser();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+
+        await client.LoginWithBrowserAsync(browser.Open, timeout.Token);
+
+        Assert.True(store.IsFromBrowserLogin("issued"));
+        Assert.Equal(LogoutResult.NoToken, await client.ReplacedLoginRevoke);
+        Assert.Empty(bot.Revoked);
+    }
+
+    [Fact]
     public async Task LoginWithBrowserAsync_LeavesALoginSavedWhileTheBrowserWasOpen()
     {
         var store = new FakeTokenStore();
-        store.Save("old");
+        store.SaveFromBrowserLogin("old");
         var bot = new RouteRecorder();
         using var client = new CompanionClient(BotHost, store, new HttpClient(bot));
         using var browser = new FakeBrowser();
@@ -98,6 +115,8 @@ public sealed class LoginAndLogoutTests
         public string? Load() => unreadable ? throw new IOException("locked") : token;
 
         public void Save(string value) => token = value;
+
+        public bool IsFromBrowserLogin(string value) => true;
 
         public void Clear() => token = "";
     }
@@ -222,7 +241,7 @@ public sealed class LoginAndLogoutTests
         var store = new FakeTokenStore();
         if (saved is not null)
         {
-            store.Save(saved);
+            store.SaveFromBrowserLogin(saved);
         }
 
         var bot = new BotHandler();

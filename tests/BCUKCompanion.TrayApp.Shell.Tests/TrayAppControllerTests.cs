@@ -823,7 +823,7 @@ public sealed class TrayAppControllerTests : IDisposable
     public void ABrowserLogin_ThatCantRevokeTheOldKey_SaysSo()
     {
         WindowsOnly.Skip();
-        SaveToken("old-token");
+        new DpapiFileTokenStore(AppPaths.TokenFile).SaveFromBrowserLogin("old-token");
         bot.Respond = request => request.RequestUri?.AbsolutePath == "/api/companion/oauth/token"
             ? RouteHttpHandler.Json("""{"token":"issued"}""")
             : RouteHttpHandler.Json("{}", HttpStatusCode.ServiceUnavailable);

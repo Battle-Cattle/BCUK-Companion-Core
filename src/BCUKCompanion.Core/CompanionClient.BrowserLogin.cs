@@ -25,10 +25,11 @@ public sealed partial class CompanionClient
     internal Task<LogoutResult> ReplacedLoginRevoke { get; private set; } = Task.FromResult(LogoutResult.NoToken);
 
     /// <summary>
-    /// Runs the loopback OAuth login flow (Option A) and saves the resulting token. The token that
-    /// was saved when the login started is then revoked on the bot in the background (best-effort,
-    /// see <see cref="ReplacedLoginNotRevoked"/>), so old keys don't pile up. A token saved while the
-    /// browser was open is left alone, and a login that fails or is canceled keeps the old token.
+    /// Runs the loopback OAuth login flow (Option A) and saves the resulting token. If an earlier
+    /// browser login issued the token that was saved when this one started, it's then revoked on the
+    /// bot in the background (best-effort, see <see cref="ReplacedLoginNotRevoked"/>), so old keys
+    /// don't pile up. A pasted token is left alone, as another device may share it, and so is one
+    /// saved while the browser was open. A login that fails or is canceled keeps the old token.
     /// </summary>
     /// <param name="openBrowser">Opens the given login URL in the user's browser.</param>
     /// <param name="cancellationToken">Cancels the login.</param>
@@ -40,8 +41,10 @@ public sealed partial class CompanionClient
         bool replaced;
         lock (_tokenStoreLock)
         {
-            replaced = previous is not null && previous != token && LoadReplacedToken().Token == previous;
-            SaveLogin(token);
+            // Asked before saving, which replaces what the store remembers.
+            replaced = previous is not null && previous != token && LoadReplacedToken().Token == previous
+                && _tokenStore.IsFromBrowserLogin(previous);
+            SaveLogin(token, fromBrowser: true);
         }
 
         if (replaced)
