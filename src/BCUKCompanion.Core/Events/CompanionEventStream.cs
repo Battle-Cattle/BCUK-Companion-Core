@@ -193,27 +193,10 @@ public sealed class CompanionEventStream
 
         using (response)
         {
-            if (response.StatusCode == HttpStatusCode.Unauthorized)
-            {
-                Raise(ConnectionStateChanged, CompanionConnectionState.AuthenticationFailed);
-                return (ShouldStop: true, StayedConnected: false);
-            }
-
-            if (response.StatusCode == HttpStatusCode.Forbidden && await IsMissingPermissionAsync(response, linkedCts.Token).ConfigureAwait(false))
-            {
-                Raise(ConnectionStateChanged, CompanionConnectionState.PermissionMissing);
-                return (ShouldStop: true, StayedConnected: false);
-            }
-
-            if (response.StatusCode == (HttpStatusCode)429)
-            {
-                Raise(ConnectionStateChanged, CompanionConnectionState.RateLimited);
-                return (ShouldStop: false, StayedConnected: false);
-            }
-
             if (!response.IsSuccessStatusCode)
             {
-                return (ShouldStop: false, StayedConnected: false);
+                bool shouldStop = await ReportRefusalAsync(response, linkedCts.Token).ConfigureAwait(false);
+                return (shouldStop, StayedConnected: false);
             }
 
             Raise(ConnectionStateChanged, CompanionConnectionState.Connected);
@@ -257,6 +240,28 @@ public sealed class CompanionEventStream
 
             return (ShouldStop: false, StayedConnected: TimeProvider.GetElapsedTime(connectedAt) >= StableConnectionTime);
         }
+    }
+
+    /// <summary>Raises the connection state a refused connection calls for, if it has one of its own.</summary>
+    /// <param name="response">The non-success response.</param>
+    /// <param name="cancellationToken">Cancels reading the body.</param>
+    /// <returns>A task whose result is true when retrying can't help: a 401, or a missing permission.</returns>
+    private async Task<bool> ReportRefusalAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        CompanionConnectionState? state = response.StatusCode switch
+        {
+            HttpStatusCode.Unauthorized => CompanionConnectionState.AuthenticationFailed,
+            HttpStatusCode.Forbidden when await IsMissingPermissionAsync(response, cancellationToken).ConfigureAwait(false) =>
+                CompanionConnectionState.PermissionMissing,
+            HttpStatusCode.TooManyRequests => CompanionConnectionState.RateLimited,
+            _ => null,
+        };
+        if (state is { } refused)
+        {
+            Raise(ConnectionStateChanged, refused);
+        }
+
+        return state is CompanionConnectionState.AuthenticationFailed or CompanionConnectionState.PermissionMissing;
     }
 
     /// <summary>Whether a refused connection says the token lacks the permission, which retrying can't change.</summary>

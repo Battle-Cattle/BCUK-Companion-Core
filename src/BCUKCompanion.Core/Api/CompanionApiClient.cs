@@ -199,33 +199,30 @@ internal sealed class CompanionApiClient
             throw new InvalidOperationException("No companion token saved — log in first.");
         }
 
-        return await SendWithTokenAsync<TResponse>(token, method, path, jsonBody, operationDescription, cancellationToken).ConfigureAwait(false);
+        var request = new ApiRequest(method, path, jsonBody, operationDescription);
+        return await SendWithTokenAsync<TResponse>(token, request, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Like <see cref="SendAsync{TResponse}"/>, but with a token the caller already loaded.</summary>
     /// <typeparam name="TResponse">The response body's shape.</typeparam>
     /// <param name="token">The bearer token to send.</param>
-    /// <param name="method">The HTTP method to send.</param>
-    /// <param name="path">The bot API path, relative to the bot host.</param>
-    /// <param name="jsonBody">The JSON request body, or null to send none.</param>
-    /// <param name="operationDescription">Names the request in error messages, e.g. "Playing a sound".</param>
+    /// <param name="call">What to send.</param>
     /// <param name="cancellationToken">Cancels the request.</param>
     /// <returns>A task whose result is the parsed response, whose envelope has <c>ok: true</c>.</returns>
-    internal async Task<TResponse> SendWithTokenAsync<TResponse>(
-        string token, HttpMethod method, string path, string? jsonBody, string operationDescription, CancellationToken cancellationToken)
+    internal async Task<TResponse> SendWithTokenAsync<TResponse>(string token, ApiRequest call, CancellationToken cancellationToken)
         where TResponse : ApiEnvelope
     {
-        var requestUri = new Uri(_botHost, path);
-        using var request = new HttpRequestMessage(method, requestUri);
+        var requestUri = new Uri(_botHost, call.Path);
+        using var request = new HttpRequestMessage(call.Method, requestUri);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-        if (jsonBody is not null)
+        if (call.JsonBody is not null)
         {
-            request.Content = new StringContent(jsonBody, System.Text.Encoding.UTF8, "application/json");
+            request.Content = new StringContent(call.JsonBody, System.Text.Encoding.UTF8, "application/json");
         }
 
         using HttpResponseMessage response = await _httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
         string body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-        return ParseResponse<TResponse>(response.StatusCode, body, operationDescription);
+        return ParseResponse<TResponse>(response.StatusCode, body, call.Description);
     }
 
     /// <summary>

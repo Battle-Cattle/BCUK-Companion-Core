@@ -161,7 +161,7 @@ internal sealed class BotActionsApiClient
     /// <returns>A task whose result is the parsed response.</returns>
     private Task<TResponse> GetAsync<TResponse>(string token, string path, string operationDescription, CancellationToken cancellationToken)
         where TResponse : ApiEnvelope
-        => _api.SendWithTokenAsync<TResponse>(token, HttpMethod.Get, path, null, operationDescription, cancellationToken);
+        => _api.SendWithTokenAsync<TResponse>(token, new ApiRequest(HttpMethod.Get, path, null, operationDescription), cancellationToken);
 
     /// <summary>Sends an authenticated POST with a JSON body.</summary>
     /// <typeparam name="TResponse">The response body's shape.</typeparam>
@@ -173,5 +173,5 @@ internal sealed class BotActionsApiClient
     /// <returns>A task whose result is the parsed response.</returns>
     private Task<TResponse> PostAsync<TResponse>(string token, string path, object body, string operationDescription, CancellationToken cancellationToken)
         where TResponse : ApiEnvelope
-        => _api.SendWithTokenAsync<TResponse>(token, HttpMethod.Post, path, JsonSerializer.Serialize(body), operationDescription, cancellationToken);
+        => _api.SendWithTokenAsync<TResponse>(token, new ApiRequest(HttpMethod.Post, path, JsonSerializer.Serialize(body), operationDescription), cancellationToken);
 }
