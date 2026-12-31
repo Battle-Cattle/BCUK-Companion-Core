@@ -149,6 +149,32 @@ public class DpapiFileTokenStoreTests
 
     [SkippableFact]
     [Trait("Platform", "Windows")]
+    public void AMarkThatCannotBeReadOrDeleted_StopsAPasteBeforeItIsSaved()
+    {
+        Skip.IfNot(OperatingSystem.IsWindows(), "DPAPI is only supported on Windows.");
+
+        string path = Path.Combine(Path.GetTempPath(), $"bcuk-companion-test-{Guid.NewGuid()}.bin");
+        var store = new DpapiFileTokenStore(path);
+        try
+        {
+            store.SaveFromBrowserLogin("issued");
+
+            using (new FileStream(path + ".browser", FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                // The mark could be for this very token, which mustn't be left marked as a browser's.
+                Assert.Throws<IOException>(() => store.Save("pasted"));
+            }
+
+            Assert.Equal("issued", store.Load());
+        }
+        finally
+        {
+            store.Clear();
+        }
+    }
+
+    [SkippableFact]
+    [Trait("Platform", "Windows")]
     public void ALockedTokenFileMakesLoadThrowButNotIsLoggedIn()
     {
         Skip.IfNot(OperatingSystem.IsWindows(), "DPAPI is only supported on Windows.");
