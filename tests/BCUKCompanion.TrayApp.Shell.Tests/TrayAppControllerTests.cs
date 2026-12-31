@@ -798,7 +798,7 @@ public sealed class TrayAppControllerTests : IDisposable
     }
 
     [SkippableFact]
-    public void AnUndiscardedLoginFromAReplacedClient_IsIgnored()
+    public void AnUndiscardedLoginThatWasReplaced_IsIgnored()
     {
         WindowsOnly.Skip();
         WpfTest.Run(async () =>
@@ -807,7 +807,11 @@ public sealed class TrayAppControllerTests : IDisposable
             controller.Start(["--minimized"]);
             string before = Balloon(controller);
 
-            controller.OnRejectedLoginNotDiscarded(new object(), new IOException("locked"));
+            controller.OnRejectedLoginNotDiscarded(
+                new object(), new RejectedLoginNotDiscardedEventArgs(new IOException("locked"), () => true));
+            // Nor one that a newer login has replaced since.
+            controller.OnRejectedLoginNotDiscarded(
+                controller.Client, new RejectedLoginNotDiscardedEventArgs(new IOException("locked"), () => false));
             await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
 
             Assert.Null(controller.LoginWindow);
@@ -833,6 +837,10 @@ public sealed class TrayAppControllerTests : IDisposable
             Assert.True(controller.Client.IsLoggedIn);
             controller.ShowSettingsWindow();
             Assert.Equal(System.Windows.Visibility.Visible, controller.SettingsWindow!.LoginAgainButton.Visibility);
+
+            // A stream that connects afterwards shows the refusal was an earlier login's.
+            controller.OnConnectionStateChanged(controller.Client.Events, CompanionConnectionState.Connected);
+            Assert.Equal(System.Windows.Visibility.Collapsed, controller.SettingsWindow.LoginAgainButton.Visibility);
         });
     }
 

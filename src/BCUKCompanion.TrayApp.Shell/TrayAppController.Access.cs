@@ -100,16 +100,16 @@ internal sealed partial class TrayAppController
 
     /// <summary>A rejected login couldn't be discarded, so the app still looks logged in: says so and offers a new login.</summary>
     /// <param name="sender">The client that was rejected; a replaced one is ignored.</param>
-    /// <param name="failure">Why the token couldn't be discarded.</param>
-    internal void OnRejectedLoginNotDiscarded(object? sender, Exception failure) =>
+    /// <param name="failure">Why the token couldn't be discarded; ignored once a newer login is saved.</param>
+    internal void OnRejectedLoginNotDiscarded(object? sender, RejectedLoginNotDiscardedEventArgs failure) =>
         _ = _environment.Dispatcher.InvokeAsync(() =>
         {
-            if (!ReferenceEquals(sender, _companionClient))
+            if (!ReferenceEquals(sender, _companionClient) || !failure.IsStillSaved())
             {
                 return;
             }
 
-            _trayIcon.ShowBalloon(_options.DisplayName, $"Couldn't discard the rejected login: {failure.Message}");
+            _trayIcon.ShowBalloon(_options.DisplayName, $"Couldn't discard the rejected login: {failure.Error.Message}");
             // Open even when starting quietly: the tray still says Account, and this balloon mustn't be replaced.
             ShowLoginWindow();
         });

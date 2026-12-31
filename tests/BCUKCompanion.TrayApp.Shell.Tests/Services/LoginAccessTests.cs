@@ -64,6 +64,17 @@ public sealed class LoginAccessTests
     }
 
     [Fact]
+    public void ARefusedPermission_ThatThenWorks_IsNoLongerMissing()
+    {
+        var access = new LoginAccess([]);
+        access.Refuse(ApiPermissions.CompanionEvents);
+
+        Assert.True(access.Allow(ApiPermissions.CompanionEvents));
+        Assert.Empty(access.Missing);
+        Assert.False(access.Allow(ApiPermissions.CompanionEvents));
+    }
+
+    [Fact]
     public async Task AFailedCheck_SaysWhy()
     {
         var access = new LoginAccess([ApiPermissions.SfxPlay]);

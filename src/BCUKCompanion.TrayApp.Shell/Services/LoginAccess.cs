@@ -55,6 +55,11 @@ internal sealed class LoginAccess
     /// <param name="permission">The permission it said the login lacks.</param>
     public void Refuse(string permission) => _refused.Add(permission);
 
+    /// <summary>Drops an earlier refusal, once the bot has let the current login do it.</summary>
+    /// <param name="permission">The permission that just worked.</param>
+    /// <returns>True if it had been refused.</returns>
+    public bool Allow(string permission) => _refused.Remove(permission);
+
     /// <summary>
     /// Asks the bot what <paramref name="client"/>'s login can do. A rejected login isn't a problem
     /// to show here: the client reports it through <see cref="CompanionClient.LoginRejected"/>.

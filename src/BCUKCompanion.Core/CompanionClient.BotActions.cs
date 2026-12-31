@@ -33,7 +33,7 @@ public sealed partial class CompanionClient
     /// couldn't discard it, with why. <see cref="IsLoggedIn"/> may still be true, so tell the user and
     /// offer a new login. <see cref="LoginRejected"/> is raised too.
     /// </summary>
-    public event EventHandler<Exception>? RejectedLoginNotDiscarded;
+    public event EventHandler<RejectedLoginNotDiscardedEventArgs>? RejectedLoginNotDiscarded;
 
     /// <summary>What the saved login is and can do (GET /api/key). Any valid key may ask.</summary>
     /// <param name="cancellationToken">Cancels the request.</param>
@@ -169,13 +169,37 @@ public sealed partial class CompanionClient
         {
             // The caller still gets the rejection, and is still asked to log in.
             Trace.TraceError("Couldn't discard the rejected login: {0}", ex);
-            EventHandler<Exception>? failureSubscribers = RejectedLoginNotDiscarded;
-            _ = Task.Run(() => SubscriberInvoker.Raise(
-                failureSubscribers, this, ex, error => Trace.TraceError("A RejectedLoginNotDiscarded subscriber threw: {0}", error)));
+            ReportNotDiscarded(rejected, ex);
         }
 
         EventHandler<CompanionAuthException>? subscribers = LoginRejected;
         _ = Task.Run(() => SubscriberInvoker.Raise(
             subscribers, this, rejection, ex => Trace.TraceError("A LoginRejected subscriber threw: {0}", ex)));
+    }
+
+    /// <summary>Raises <see cref="RejectedLoginNotDiscarded"/> on a thread-pool thread.</summary>
+    /// <param name="rejected">The token that couldn't be discarded.</param>
+    /// <param name="failure">Why it couldn't.</param>
+    private void ReportNotDiscarded(string rejected, Exception failure)
+    {
+        var args = new RejectedLoginNotDiscardedEventArgs(failure, () => IsStillSaved(rejected));
+        EventHandler<RejectedLoginNotDiscardedEventArgs>? subscribers = RejectedLoginNotDiscarded;
+        _ = Task.Run(() => SubscriberInvoker.Raise(
+            subscribers, this, args, ex => Trace.TraceError("A RejectedLoginNotDiscarded subscriber threw: {0}", ex)));
+    }
+
+    /// <summary>Whether <paramref name="token"/> may still be the saved token.</summary>
+    /// <param name="token">The token to compare with.</param>
+    /// <returns>False once a different token is saved, or none; true also when it can't be read.</returns>
+    private bool IsStillSaved(string token)
+    {
+        try
+        {
+            return _tokenStore.Load() == token;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return true;
+        }
     }
 }

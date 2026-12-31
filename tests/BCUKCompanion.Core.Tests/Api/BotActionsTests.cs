@@ -254,15 +254,37 @@ public sealed class BotActionsTests
         using var client = new CompanionClient(
             BotHost, new UndeletableTokenStore(), new HttpClient(new FakeHttpMessageHandler(HttpStatusCode.Unauthorized, "{}")));
         var rejected = new TaskCompletionSource<CompanionAuthException>();
-        var notDiscarded = new TaskCompletionSource<Exception>();
+        var notDiscarded = new TaskCompletionSource<RejectedLoginNotDiscardedEventArgs>();
         client.LoginRejected += (_, ex) => rejected.TrySetResult(ex);
         client.RejectedLoginNotDiscarded += (_, ex) => notDiscarded.TrySetResult(ex);
 
         await Assert.ThrowsAsync<CompanionAuthException>(() => client.GetApiKeyAsync());
 
-        Assert.IsType<IOException>(await notDiscarded.Task.WaitAsync(TimeSpan.FromSeconds(10)));
+        var failure = await notDiscarded.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.IsType<IOException>(failure.Error);
+        Assert.True(failure.IsStillSaved());
         await rejected.Task.WaitAsync(TimeSpan.FromSeconds(10));
         Assert.True(client.IsLoggedIn);
+    }
+
+    [Theory]
+    [InlineData("token", true)]
+    [InlineData("newer", false)]
+    [InlineData(null, true)]
+    public async Task AnUndiscardedLogin_KnowsWhetherItWasReplaced(string? savedLater, bool stillSaved)
+    {
+        var store = new UndeletableTokenStore();
+        using var client = new CompanionClient(
+            BotHost, store, new HttpClient(new FakeHttpMessageHandler(HttpStatusCode.Unauthorized, "{}")));
+        var notDiscarded = new TaskCompletionSource<RejectedLoginNotDiscardedEventArgs>();
+        client.RejectedLoginNotDiscarded += (_, args) => notDiscarded.TrySetResult(args);
+        await Assert.ThrowsAsync<CompanionAuthException>(() => client.GetApiKeyAsync());
+        var failure = await notDiscarded.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        // Null stands for a token file that can no longer be read.
+        store.Token = savedLater;
+
+        Assert.Equal(stillSaved, failure.IsStillSaved());
     }
 
     [Fact]
@@ -296,7 +318,9 @@ public sealed class BotActionsTests
 
     private sealed class UndeletableTokenStore : ITokenStore
     {
-        public string? Load() => "token";
+        public string? Token { get; set; } = "token";
+
+        public string? Load() => Token ?? throw new IOException("locked");
 
         public void Save(string token) { }
 

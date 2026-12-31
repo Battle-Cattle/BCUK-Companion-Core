@@ -467,6 +467,12 @@ internal sealed partial class TrayAppController : IDisposable
             _isStartingQuietly &= !_isConnected;
             _settingsWindow?.UpdateConnectionStatus(_isConnected);
 
+            // A refusal queued by the previous login's loop can land after the new login cleared the old ones.
+            if (_isConnected && _access.Allow(ApiPermissions.CompanionEvents))
+            {
+                ShowAccess();
+            }
+
             if (state == CompanionConnectionState.AuthenticationFailed)
             {
                 OnAuthenticationFailed();
