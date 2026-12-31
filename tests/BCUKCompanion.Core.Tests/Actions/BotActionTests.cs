@@ -159,6 +159,25 @@ public sealed class BotActionTests : IDisposable
         Assert.Equal("{}", handler.LastBody);
     }
 
+    [Theory]
+    [InlineData("https://bot.example.com:443/", """{"guildId":"1"}""")]
+    [InlineData("https://other.example.com", "{}")]
+    public async Task AReplacementClient_KeepsTheJoinedServerOnlyForTheSameBot(string newHost, string expected)
+    {
+        var release = new TaskCompletionSource();
+        var handler = new HeldHandler("/join", release.Task);
+        using var replaced = new CompanionClient(new Uri("https://bot.example.com"), _tokens, new HttpClient(handler));
+        using var client = new CompanionClient(new Uri(newHost), _tokens, new HttpClient(handler));
+
+        var joining = Run(new JoinVoiceAction { ChannelId = "2", GuildId = "1" }, replaced);
+        client.KeepJoinedVoiceServer(replaced);
+        release.SetResult();
+        Assert.True((await joining).Success);
+        await Run(new LeaveVoiceAction(), client);
+
+        Assert.Equal(expected, handler.LastBody);
+    }
+
     [Fact]
     public async Task ARunIsntSentUnderALoginThatReplacedItsOwn()
     {

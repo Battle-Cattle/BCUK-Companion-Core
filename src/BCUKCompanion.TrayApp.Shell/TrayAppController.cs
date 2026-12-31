@@ -348,6 +348,7 @@ internal sealed partial class TrayAppController : IDisposable
 
         _botHost = change.NewHost;
         _companionClient = CreateCompanionClient(_botHost);
+        _companionClient.KeepJoinedVoiceServer(oldClient);
         _loginWindow?.UpdateCompanionClient(_companionClient, newBotHost);
         _settingsWindow?.UpdateCompanionClient(_companionClient);
         _settingsWindow?.RefreshBotHost(newBotHost);

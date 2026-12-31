@@ -74,7 +74,12 @@ public sealed class BotActionEditorTests
         WindowsOnly.Skip();
         WpfTest.Run(() =>
         {
-            using var client = Client(_ => throw new InvalidOperationException("Nothing should be fetched."));
+            int requests = 0;
+            using var client = Client(_ =>
+            {
+                requests++;
+                throw new InvalidOperationException("Nothing should be fetched.");
+            });
             int logins = 0;
             var access = new BotActionAccess(() => client, _ => new BotUnavailability("not allowed", true), () => ++logins > 0);
             var editor = new BotActionEditor(access, EventActionTriggerKind.Reward);
@@ -86,6 +91,7 @@ public sealed class BotActionEditorTests
 
             Assert.Equal(1, logins);
             Assert.True(editor.PendingFetch.IsCompletedSuccessfully);
+            Assert.Equal(0, requests);
         });
     }
 

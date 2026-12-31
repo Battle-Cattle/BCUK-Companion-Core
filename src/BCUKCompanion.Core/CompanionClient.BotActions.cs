@@ -21,8 +21,8 @@ public sealed partial class CompanionClient
 {
     private readonly BotActionsApiClient _botActions;
 
-    // The server a JoinVoiceAction last joined, and the login that joined it.
-    private JoinedServer? _joinedServer;
+    // Shared with a client that replaces this one for the same bot, so a join answered late still counts.
+    private VoiceMemory _voice = new();
 
     // The login the running bot action was started with; calls made under another one are refused.
     private readonly AsyncLocal<RequiredLogin?> _requiredLogin = new();
@@ -32,7 +32,7 @@ public sealed partial class CompanionClient
     /// joined with the saved login. Null when there isn't one.
     /// </summary>
     internal JoinedServer? LastJoinedServer =>
-        Volatile.Read(ref _joinedServer) is { } joined && joined.Token == CurrentToken() ? joined : null;
+        Volatile.Read(ref _voice.Joined) is { } joined && joined.Token == CurrentToken() ? joined : null;
 
     /// <summary>Records a server joined, unless the login that joined it has since been replaced.</summary>
     /// <param name="guildId">The server joined.</param>
@@ -43,14 +43,28 @@ public sealed partial class CompanionClient
         {
             if (token is not null && _tokenStore.Load() == token)
             {
-                _joinedServer = new JoinedServer(guildId, token);
+                _voice.Joined = new JoinedServer(guildId, token);
             }
         }
     }
 
     /// <summary>Forgets a server once left, unless it has been joined again meanwhile.</summary>
     /// <param name="left">What <see cref="LastJoinedServer"/> returned before leaving.</param>
-    internal void ForgetJoin(JoinedServer left) => Interlocked.CompareExchange(ref _joinedServer, null, left);
+    internal void ForgetJoin(JoinedServer left) => Interlocked.CompareExchange(ref _voice.Joined, null, left);
+
+    /// <summary>
+    /// Call on a client that replaces another for the same bot, so <see cref="Actions.LeaveVoiceAction"/> still leaves
+    /// the server joined through the replaced one. Does nothing when <paramref name="replaced"/> is for a different
+    /// scheme, host or port; a server joined with another login is still never used.
+    /// </summary>
+    /// <param name="replaced">The client this one takes over from.</param>
+    public void KeepJoinedVoiceServer(CompanionClient replaced)
+    {
+        if (Uri.Compare(_botHost, replaced._botHost, UriComponents.SchemeAndServer, UriFormat.Unescaped, StringComparison.OrdinalIgnoreCase) == 0)
+        {
+            _voice = replaced._voice;
+        }
+    }
 
     /// <summary>The saved token, or null when there's none.</summary>
     /// <returns>The token.</returns>
@@ -266,4 +280,11 @@ public sealed partial class CompanionClient
     /// <summary>The login a bot action was started with.</summary>
     /// <param name="Token">Its token; null when there was none.</param>
     private sealed record RequiredLogin(string? Token);
+
+    /// <summary>Holds the server last joined, apart from the client so a replacement can share it.</summary>
+    private sealed class VoiceMemory
+    {
+        /// <summary>The server joined and the login that joined it; null when there isn't one.</summary>
+        public JoinedServer? Joined;
+    }
 }

@@ -69,6 +69,8 @@ internal sealed class BotEventHandler
     /// <param name="redemption">The channel-point redemption to handle.</param>
     public void OnRedemption(CompanionClient client, RedemptionEvent redemption)
     {
+        // Before queuing, so the event's bot actions are held to the login it arrived under.
+        var botContext = BotContext(client);
         _ = _runOnUiThread(async () =>
         {
             _showBalloon(redemption.RewardTitle, $"Redeemed by {redemption.DisplayName}");
@@ -87,13 +89,13 @@ internal sealed class BotEventHandler
                 });
             if (!redemption.NeedsAck)
             {
-                await HandleBotEventAsync(botEvent, client).ConfigureAwait(true);
+                await HandleBotEventAsync(botEvent, botContext).ConfigureAwait(true);
                 return;
             }
 
             var expiry = new AckExpiry(_timeProvider);
             (bool ok, string? error) = await AckProgressPinger.RunWithProgressAsync(
-                () => HandleBotEventAsync(botEvent, client, expiry),
+                () => HandleBotEventAsync(botEvent, botContext, expiry),
                 expiry.Watch(ct => client.ReportRedemptionProgressAsync(redemption.Id, ct)),
                 null,
                 _timeProvider).ConfigureAwait(true);
@@ -119,7 +121,7 @@ internal sealed class BotEventHandler
 
             // Not queued behind other events' actions: activities have no mapped actions, and their
             // id isn't saved until this finishes, so waiting would only hold up the checkpoint.
-            await HandleBotEventAsync(queued: false, client: null, botEvent: new BotEventArgs(
+            await HandleBotEventAsync(queued: false, botContext: BotContext(client: null), botEvent: new BotEventArgs(
                 "activity.received",
                 new Dictionary<string, string?>
                 {
@@ -141,6 +143,8 @@ internal sealed class BotEventHandler
     /// <param name="command">The advanced command event to handle.</param>
     public void OnAdvancedCommand(CompanionClient client, AdvancedCommandEvent command)
     {
+        // Before queuing, so the event's bot actions are held to the login it arrived under.
+        var botContext = BotContext(client);
         _ = _runOnUiThread(async () =>
         {
             string text = command.Source == "streamdeck"
@@ -151,19 +155,25 @@ internal sealed class BotEventHandler
             BotEventArgs botEvent = BuildCommandEventArgs(command);
             if (!command.AckRequired)
             {
-                await HandleBotEventAsync(botEvent, client).ConfigureAwait(true);
+                await HandleBotEventAsync(botEvent, botContext).ConfigureAwait(true);
                 return;
             }
 
             var expiry = new AckExpiry(_timeProvider);
             (bool ok, string? error) = await AckProgressPinger.RunWithProgressAsync(
-                () => HandleBotEventAsync(botEvent, client, expiry),
+                () => HandleBotEventAsync(botEvent, botContext, expiry),
                 expiry.Watch(ct => client.ReportCommandProgressAsync(command.Id, ct)),
                 null,
                 _timeProvider).ConfigureAwait(true);
             await TrySendAckAsync(() => client.AckAdvancedCommandAsync(command.Id, ok, error)).ConfigureAwait(true);
         });
     }
+
+    /// <summary>Ties an event's bot actions to its client, the login saved now and the app's permissions.</summary>
+    /// <param name="client">The client the event came from; null when no bot actions apply.</param>
+    /// <returns>The context.</returns>
+    private CompanionClientActionContext BotContext(CompanionClient? client) =>
+        CompanionClientActionContext.ForCurrentLogin(client, _options.Permissions);
 
     /// <summary>
     /// Sends an acknowledgement to the bot, ignoring a failure to reach it: the bot then refunds
@@ -194,11 +204,11 @@ internal sealed class BotEventHandler
     /// confirmation-required redemption should send; the other events ignore it.
     /// </summary>
     /// <param name="botEvent">The event to hand to the host and the dispatcher.</param>
-    /// <param name="client">The client the event came from, which its bot actions use; null when none apply.</param>
+    /// <param name="botContext">What the event's bot actions use and are held to.</param>
     /// <param name="expiry">Tracks whether the bot still waits for an acknowledgement-required event; null for one that needs none.</param>
     /// <param name="queued">False to run the handlers at once without waiting for any device.</param>
     /// <returns>A task that completes with whether the event was handled successfully, and the error to report when it wasn't; it never faults.</returns>
-    private Task<(bool Ok, string? Error)> HandleBotEventAsync(BotEventArgs botEvent, CompanionClient? client, AckExpiry? expiry = null, bool queued = true)
+    private Task<(bool Ok, string? Error)> HandleBotEventAsync(BotEventArgs botEvent, CompanionClientActionContext botContext, AckExpiry? expiry = null, bool queued = true)
     {
         try
         {
@@ -209,8 +219,6 @@ internal sealed class BotEventHandler
             // Host-supplied callback — don't let it take down the shared tray process.
         }
 
-        // Now, so the event's bot actions are held to the login it arrived under.
-        var botContext = CompanionClientActionContext.ForCurrentLogin(client, _options.Permissions);
         if (!queued)
         {
             return RunHandlersAsync(botEvent, PrepareActionsAsync(botEvent, botContext));

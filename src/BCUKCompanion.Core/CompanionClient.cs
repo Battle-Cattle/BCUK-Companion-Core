@@ -34,6 +34,7 @@ public sealed partial class CompanionClient : IDisposable
     // saved by a login finishing on another thread can't be deleted by a clear meant for the
     // token it replaced. Lock order: this, then _lifecycleLock.
     private readonly object _tokenStoreLock = new();
+    private readonly Uri _botHost;
 
     // The token the listen loop that's running right now connected with, or null between loops.
     // Loops never overlap, so an event the stream raises comes from the loop using this token.
@@ -123,6 +124,7 @@ public sealed partial class CompanionClient : IDisposable
         _tokenStore = tokenStore;
         _ownsHttpClient = httpClient is null;
         _httpClient = httpClient ?? new HttpClient();
+        _botHost = botHost;
         _oauthClient = new LoopbackOAuthClient(_httpClient, botHost);
         _api = new CompanionApiClient(_httpClient, botHost, tokenStore);
         _botActions = new BotActionsApiClient(_api);
