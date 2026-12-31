@@ -94,7 +94,7 @@ internal sealed class BotActionForm
             ActionType = typeof(TriggerCommandAction),
             ChoiceLabel = "Command",
             Fetch = FetchCommandsAsync,
-            Load = action => Saved(Id(((TriggerCommandAction)action).CommandId), ((TriggerCommandAction)action).CommandName),
+            Load = action => Saved(((TriggerCommandAction)action).CommandId, ((TriggerCommandAction)action).CommandName),
             Build = input => new TriggerCommandAction { CommandId = Number(input.Choice), CommandName = input.Choice?.Name ?? string.Empty },
         },
         new()
@@ -130,7 +130,7 @@ internal sealed class BotActionForm
             ChoiceLabel = "Video",
             Fetch = async client => (await client.GetSharedVideosAsync().ConfigureAwait(true))
                 .Select(v => new BotChoice(Id(v.Id), v.Name, v.Name)).ToList(),
-            Load = action => Saved(Id(((PlaySharedVideoAction)action).VideoId), ((PlaySharedVideoAction)action).VideoName),
+            Load = action => Saved(((PlaySharedVideoAction)action).VideoId, ((PlaySharedVideoAction)action).VideoName),
             Build = input => new PlaySharedVideoAction { VideoId = Number(input.Choice), VideoName = input.Choice?.Name ?? string.Empty },
         },
     ];
@@ -175,9 +175,15 @@ internal sealed class BotActionForm
     /// <param name="name">The saved name.</param>
     /// <returns>The input.</returns>
     private static BotActionInput Saved(string? id, string? name) =>
-        string.IsNullOrEmpty(id) || id == "0"
+        string.IsNullOrEmpty(id)
             ? new BotActionInput()
             : new BotActionInput(new BotChoice(id, name ?? string.Empty, name ?? id));
+
+    /// <summary>The input for a saved numeric choice, or none when its ID is 0.</summary>
+    /// <param name="id">The saved ID.</param>
+    /// <param name="name">The saved name.</param>
+    /// <returns>The input.</returns>
+    private static BotActionInput Saved(int id, string? name) => Saved(id == 0 ? null : Id(id), name);
 
     /// <summary>A saved Join voice action's input, keeping its server.</summary>
     /// <param name="action">The saved action.</param>
@@ -192,7 +198,7 @@ internal sealed class BotActionForm
     /// <param name="action">The saved action.</param>
     /// <returns>The input.</returns>
     private static BotActionInput LoadSet(SetCommandAction action) =>
-        Saved(Id(action.CommandId), action.CommandName) with { Mode = action.Mode };
+        Saved(action.CommandId, action.CommandName) with { Mode = action.Mode };
 
     /// <summary>A sound effect's entry.</summary>
     /// <param name="sfx">The sound effect.</param>

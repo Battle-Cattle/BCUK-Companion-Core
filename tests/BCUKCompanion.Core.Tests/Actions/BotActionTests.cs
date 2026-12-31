@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json;
 using BCUKCompanion.Core.Actions;
 using BCUKCompanion.Core.Models;
+using BCUKCompanion.Core.Tokens;
 using Xunit;
 
 namespace BCUKCompanion.Core.Tests.Actions;
@@ -109,20 +110,144 @@ public sealed class BotActionTests : IDisposable
         Assert.Equal("{}", handler.LastRequestBody);
     }
 
-    [Theory]
-    [InlineData("")]
-    [InlineData("1")]
-    public async Task ANewLoginForgetsTheServerJoined(string guildId)
+    [Fact]
+    public async Task ANewLoginForgetsTheServerJoined()
     {
         var handler = Ok();
         using var client = Client(handler);
-        await Run(new JoinVoiceAction { ChannelId = "2", GuildId = guildId }, client);
+        await Run(new JoinVoiceAction { ChannelId = "2", GuildId = "1" }, client);
         await client.LogoutAsync();
         _tokens.Save("another");
 
         await Run(new LeaveVoiceAction(), client);
 
         Assert.Equal("{}", handler.LastRequestBody);
+    }
+
+    [Theory]
+    [InlineData("1")]
+    [InlineData("9")]
+    public async Task AJoinFinishingWhileALeaveIsPending_IsStillRemembered(string joinedMeanwhile)
+    {
+        var release = new TaskCompletionSource();
+        var handler = new HeldHandler("/leave", release.Task);
+        using var client = new CompanionClient(new Uri("https://bot.example.com"), _tokens, new HttpClient(handler));
+        await Run(new JoinVoiceAction { ChannelId = "2", GuildId = "1" }, client);
+
+        var leaving = Run(new LeaveVoiceAction(), client);
+        await Run(new JoinVoiceAction { ChannelId = "3", GuildId = joinedMeanwhile }, client);
+        release.SetResult();
+        Assert.True((await leaving).Success);
+        await Run(new LeaveVoiceAction(), client);
+
+        Assert.Equal($$"""{"guildId":"{{joinedMeanwhile}}"}""", handler.LastBody);
+    }
+
+    [Fact]
+    public async Task AJoinAnsweredAfterTheLoginChanged_IsntRemembered()
+    {
+        var release = new TaskCompletionSource();
+        var handler = new HeldHandler("/join", release.Task);
+        using var client = new CompanionClient(new Uri("https://bot.example.com"), _tokens, new HttpClient(handler));
+
+        var joining = Run(new JoinVoiceAction { ChannelId = "2", GuildId = "1" }, client);
+        client.SetManualToken("another");
+        release.SetResult();
+        Assert.True((await joining).Success);
+        await Run(new LeaveVoiceAction(), client);
+
+        Assert.Equal("{}", handler.LastBody);
+    }
+
+    [Fact]
+    public async Task ARunIsntSentUnderALoginThatReplacedItsOwn()
+    {
+        var handler = Ok();
+        using var client = Client(handler);
+        var context = CompanionClientActionContext.ForCurrentLogin(client);
+        client.SetManualToken("another");
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => new StartRaffleAction { Amount = 500 }.ExecuteAsync(context, CancellationToken.None));
+
+        Assert.StartsWith("The login changed", error.Message);
+        Assert.Null(handler.LastRequest);
+    }
+
+    [Fact]
+    public async Task ARunIsLimitedToThePermissionsTheAppAsksFor()
+    {
+        var handler = Ok();
+        using var client = Client(handler);
+        var context = CompanionClientActionContext.ForCurrentLogin(client, [ApiPermissions.SfxPlay]);
+
+        Assert.True(await new PlaySfxAction { Command = "horn" }.ExecuteAsync(context, CancellationToken.None));
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => new LeaveVoiceAction().ExecuteAsync(context, CancellationToken.None));
+
+        Assert.StartsWith("This app doesn't ask for permission to:", error.Message);
+        Assert.Equal("/api/streamdeck/sfx", handler.LastRequest?.RequestUri?.AbsolutePath);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ARunWhoseLoginCantBeReadIsntSent(bool accessDenied)
+    {
+        var handler = Ok();
+        var tokens = new FailingLoadTokenStore(accessDenied ? new UnauthorizedAccessException() : new IOException());
+        using var client = new CompanionClient(new Uri("https://bot.example.com"), tokens, new HttpClient(handler));
+        var context = CompanionClientActionContext.ForCurrentLogin(client);
+        tokens.Failure = null;
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => new LeaveVoiceAction().ExecuteAsync(context, CancellationToken.None));
+
+        Assert.Null(handler.LastRequest);
+    }
+
+    [Fact]
+    public void AVoiceChannelNeedsItsServer()
+    {
+        var action = new JoinVoiceAction { ChannelId = "2" };
+
+        Assert.Equal(["Choose a voice channel."], action.Validate(new NoServiceEventActionContext()));
+    }
+
+    // Answers ok, but holds the first request whose path ends as given until released.
+    private sealed class HeldHandler(string heldSuffix, Task release) : HttpMessageHandler
+    {
+        private bool _held;
+
+        public string? LastBody { get; private set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var body = request.Content is null ? null : await request.Content.ReadAsStringAsync(cancellationToken);
+            if (!_held && request.RequestUri!.AbsolutePath.EndsWith(heldSuffix, StringComparison.Ordinal))
+            {
+                _held = true;
+                await release;
+            }
+
+            LastBody = body;
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"ok":true}""") };
+        }
+    }
+
+    private sealed class FailingLoadTokenStore(Exception failure) : ITokenStore
+    {
+        public Exception? Failure { get; set; } = failure;
+
+        public void Save(string token)
+        {
+        }
+
+        public string? Load() => Failure is null ? "token" : throw Failure;
+
+        public void Clear()
+        {
+        }
     }
 
     [Fact]

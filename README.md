@@ -188,11 +188,15 @@ Trigger command, Set command (enable, disable or toggle), Start raffle and Play 
 
 - **Trigger command** isn't allowed in a command mapping, since commands could trigger each other forever. One
   written into the config by hand fails instead of running.
-- **Leave voice** leaves the server this app last joined, or else the one the user is in voice in.
+- **Leave voice** leaves the server this app last joined, or else the one the user is in voice in. The app only
+  remembers that server while it's running, for the login that joined it.
 - **Play shared video** fails unless an overlay was sent the video, so a cooldown counts as a failure.
 
 The shell gives these actions its logged-in client for `CreateEventActionDispatcher` mappings and the Test button.
-An app running its own dispatch adds `new CompanionClientActionContext(() => client)` to its context.
+Those runs are tied to the login saved when they start: an action not yet sent when the login is replaced fails.
+Actions needing a permission that isn't in `Permissions` fail too.
+An app running its own dispatch adds `CompanionClientActionContext.ForCurrentLogin(client, permissions)` to each
+run's context, or `new CompanionClientActionContext(() => client)` to follow whichever login is saved.
 
 ### Loops
 

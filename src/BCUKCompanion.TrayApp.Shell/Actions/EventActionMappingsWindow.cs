@@ -161,7 +161,8 @@ public abstract partial class EventActionMappingsWindow<TConfig> : Window where 
     /// <summary><see cref="BuildContext"/>, plus what the built-in bot actions need to run.</summary>
     /// <returns>The context test runs use.</returns>
     private IEventActionContext BuildTestContext() =>
-        new CompositeEventActionContext(BuildContext(), new CompanionClientActionContext(() => BotAccess?.Client));
+        new CompositeEventActionContext(
+            BuildContext(), CompanionClientActionContext.ForCurrentLogin(BotAccess?.Client, BotAccess?.Permissions));
 
     /// <summary>
     /// The categories the Add/Edit Action dialog offers for this app's own action kinds, in

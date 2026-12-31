@@ -17,6 +17,7 @@ public sealed class BotActionFormTests
     public static TheoryData<BotAction> SavedActions => new()
     {
         new PlaySfxAction { Command = "horn" },
+        new PlaySfxAction { Command = "0" },
         new JoinVoiceAction { ChannelId = "2", GuildId = "1", ChannelName = "General" },
         new LeaveVoiceAction(),
         new TriggerCommandAction { CommandId = 4, CommandName = "hug" },

@@ -209,14 +209,16 @@ internal sealed class BotEventHandler
             // Host-supplied callback — don't let it take down the shared tray process.
         }
 
+        // Now, so the event's bot actions are held to the login it arrived under.
+        var botContext = CompanionClientActionContext.ForCurrentLogin(client, _options.Permissions);
         if (!queued)
         {
-            return RunHandlersAsync(botEvent, PrepareActionsAsync(botEvent, client));
+            return RunHandlersAsync(botEvent, PrepareActionsAsync(botEvent, botContext));
         }
 
         Task<PreparedEventDispatch?> preparing = Task.FromResult<PreparedEventDispatch?>(null);
         return _scheduler.RunAsync(
-            () => DevicesOfAsync(preparing = PrepareActionsAsync(botEvent, client)),
+            () => DevicesOfAsync(preparing = PrepareActionsAsync(botEvent, botContext)),
             expiry,
             () => RunQueuedAsync(botEvent, preparing),
             () => SkipExpired(botEvent));
@@ -236,12 +238,12 @@ internal sealed class BotEventHandler
 
     /// <summary>Builds the host's dispatcher and resolves the event's mapped actions with it.</summary>
     /// <param name="botEvent">The event whose actions to resolve.</param>
-    /// <param name="client">The client the event came from, which its bot actions use; null when none apply.</param>
+    /// <param name="botContext">What the event's bot actions use.</param>
     /// <returns>
     /// A task that completes with the actions, or null when there's no dispatcher or mappings don't apply to the event;
     /// it faults if the host's factory or the dispatcher does, or after <see cref="LookupLimit"/> without an answer.
     /// </returns>
-    private async Task<PreparedEventDispatch?> PrepareActionsAsync(BotEventArgs botEvent, CompanionClient? client)
+    private async Task<PreparedEventDispatch?> PrepareActionsAsync(BotEventArgs botEvent, IEventActionContext botContext)
     {
         if (_options.CreateEventActionDispatcher is not { } createDispatcher)
         {
@@ -249,7 +251,7 @@ internal sealed class BotEventHandler
         }
 
         // Off the UI thread: building the dispatcher typically loads the saved config.
-        Task<PreparedEventDispatch?> preparing = Task.Run(() => createDispatcher().Prepare(botEvent, new CompanionClientActionContext(() => client)));
+        Task<PreparedEventDispatch?> preparing = Task.Run(() => createDispatcher().Prepare(botEvent, botContext));
         // A race rather than WaitAsync, so a TimeoutException from the preparation itself stays distinct.
         using var stopTimer = new CancellationTokenSource();
         Task limit = Task.Delay(LookupLimit, _timeProvider, stopTimer.Token);

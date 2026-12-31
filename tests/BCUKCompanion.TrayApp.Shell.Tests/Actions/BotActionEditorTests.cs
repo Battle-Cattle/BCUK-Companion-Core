@@ -29,7 +29,7 @@ public sealed class BotActionEditorTests
         WpfTest.Run(() =>
         {
             using var client = Client(_ => RouteHttpHandler.Json("""{"ok":true,"triggers":[{"triggerCommand":"horn"}]}"""));
-            var editor = new BotActionEditor(new BotActionAccess(() => client, _ => null, () => { }), EventActionTriggerKind.Reward);
+            var editor = new BotActionEditor(new BotActionAccess(() => client, _ => null, () => true), EventActionTriggerKind.Reward);
             Assert.Equal("BCUK bot", editor.DisplayName);
             Assert.False(editor.IsPreferredForNewAction);
             Assert.True(editor.CanEdit(new LeaveVoiceAction()));
@@ -55,7 +55,7 @@ public sealed class BotActionEditorTests
         WpfTest.Run(() =>
         {
             using var client = Client(_ => RouteHttpHandler.Json("""{"ok":false,"error":"down"}""", HttpStatusCode.InternalServerError));
-            var editor = new BotActionEditor(new BotActionAccess(() => client, _ => null, () => { }), EventActionTriggerKind.Reward);
+            var editor = new BotActionEditor(new BotActionAccess(() => client, _ => null, () => true), EventActionTriggerKind.Reward);
 
             Show(editor, new SetCommandAction { CommandId = 4, CommandName = "hug", Mode = CommandSwitch.Enable }, async window =>
             {
@@ -76,7 +76,7 @@ public sealed class BotActionEditorTests
         {
             using var client = Client(_ => throw new InvalidOperationException("Nothing should be fetched."));
             int logins = 0;
-            var access = new BotActionAccess(() => client, _ => new BotUnavailability("not allowed", true), () => logins++);
+            var access = new BotActionAccess(() => client, _ => new BotUnavailability("not allowed", true), () => ++logins > 0);
             var editor = new BotActionEditor(access, EventActionTriggerKind.Reward);
 
             Assert.Equal("Play SFX (unavailable)", Combos(editor)[0].SelectedItem?.ToString());
@@ -86,6 +86,22 @@ public sealed class BotActionEditorTests
 
             Assert.Equal(1, logins);
             Assert.True(editor.PendingFetch.IsCompletedSuccessfully);
+        });
+    }
+
+    [SkippableFact]
+    public void LogInAgain_WithTheLoginWindowAlreadyOpen_SaysHowToReachIt()
+    {
+        WindowsOnly.Skip();
+        WpfTest.Run(() =>
+        {
+            using var client = Client(_ => throw new InvalidOperationException("Nothing should be fetched."));
+            var access = new BotActionAccess(() => client, _ => new BotUnavailability("not allowed", true), () => false);
+            var editor = new BotActionEditor(access, EventActionTriggerKind.Reward);
+
+            WpfTest.Click(editor.View, "Log in again");
+
+            Assert.Contains("already open", Notice(editor));
         });
     }
 

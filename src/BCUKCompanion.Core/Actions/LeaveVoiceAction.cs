@@ -25,7 +25,17 @@ public sealed class LeaveVoiceAction : BotAction
     /// <inheritdoc/>
     private protected override async Task RunAsync(CompanionClient client, CancellationToken cancellationToken)
     {
-        await client.LeaveVoiceAsync(client.JoinedGuildId, cancellationToken).ConfigureAwait(false);
-        client.JoinedGuildId = null;
+        CompanionClient.JoinedServer? joined = client.LastJoinedServer;
+        if (joined is not null)
+        {
+            // The server and the key it's sent with must belong to the same login.
+            client.RequireLogin(joined.Token);
+        }
+
+        await client.LeaveVoiceAsync(joined?.GuildId, cancellationToken).ConfigureAwait(false);
+        if (joined is not null)
+        {
+            client.ForgetJoin(joined);
+        }
     }
 }

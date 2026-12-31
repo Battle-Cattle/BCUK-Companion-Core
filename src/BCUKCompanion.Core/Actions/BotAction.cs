@@ -39,6 +39,17 @@ public abstract class BotAction : IEventAction
     {
         CompanionClient client = context.GetService<CompanionClient>()
             ?? throw new InvalidOperationException("This app hasn't connected bot actions to its login.");
+        if (context.GetService<BotLogin>() is { } login)
+        {
+            if (login.AppPermissions?.Contains(RequiredPermission) == false)
+            {
+                throw new InvalidOperationException(
+                    $"This app doesn't ask for permission to: {ApiPermissions.Describe(RequiredPermission)}.");
+            }
+
+            client.RequireLogin(login.Token);
+        }
+
         await RunAsync(client, cancellationToken).ConfigureAwait(false);
         return true;
     }

@@ -127,6 +127,10 @@ public sealed class TrayAppControllerTests : IDisposable
             var access = BCUKCompanion.TrayApp.Actions.BotActionAccess.Current;
             Assert.NotNull(access);
             Assert.Same(controller.Client, access.Client);
+            Assert.Equal([BCUKCompanion.Core.ApiPermissions.CompanionEvents], access.Permissions);
+            controller.LoginWindow?.Close();
+            Assert.True(access.LogInAgain());
+            Assert.False(access.LogInAgain());
 
             controller.Dispose();
 

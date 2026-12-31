@@ -55,7 +55,7 @@ internal sealed class BotActionEditor : EventActionEditor
         _kindCombo.ItemsSource = BotActionForm.All.Select(form => new KindItem(form, this)).ToList();
         _kindCombo.SelectedIndex = 0;
         _kindCombo.SelectionChanged += (_, _) => OnKindChanged();
-        _loginButton.Click += (_, _) => _access?.LogInAgain();
+        _loginButton.Click += (_, _) => LogInAgain();
         _refreshButton.Click += (_, _) => Refresh();
         // Only asks the bot once the category is actually on screen.
         View.IsVisibleChanged += (_, _) => RefreshWhenShown();
@@ -111,6 +111,15 @@ internal sealed class BotActionEditor : EventActionEditor
         error = null;
         var mode = _modeCombo.SelectedItem is CommandSwitch selected ? selected : CommandSwitch.Toggle;
         return Form.Build(new BotActionInput(_choiceCombo.SelectedItem as BotChoice, mode, amount));
+    }
+
+    /// <summary>Opens the Login window, saying what to do if this dialog is blocking it.</summary>
+    private void LogInAgain()
+    {
+        if (_access?.LogInAgain() == false)
+        {
+            ShowNotice("The Login window is already open. If it doesn't respond, close this dialog first.");
+        }
     }
 
     /// <summary>Why the login, or the kind of mapping, can't use a form's action.</summary>

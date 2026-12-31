@@ -128,10 +128,26 @@ public sealed class BotEventHandlerTests : IDisposable
     }
 
     [Fact]
+    public async Task ABotActionTheAppDoesntAskPermissionFor_IsntSent()
+    {
+        BotEventHandler handler = CreateHandler(new CompanionTrayAppOptions
+        {
+            CreateEventActionDispatcher = Dispatching("Lights", EventActionTriggerKind.Reward, new PlaySfxAction { Command = "horn" }),
+        });
+
+        handler.OnRedemption(client, Redemption(ackRequired: false));
+        await DrainAsync();
+
+        Assert.Empty(http.Requests);
+        Assert.Contains(balloons, b => b.Title == "Action failed" && b.Text.Contains("doesn't ask"));
+    }
+
+    [Fact]
     public async Task ABotActionUsesTheClientTheEventCameFrom()
     {
         BotEventHandler handler = CreateHandler(new CompanionTrayAppOptions
         {
+            Permissions = [ApiPermissions.SfxPlay],
             CreateEventActionDispatcher = Dispatching("Lights", EventActionTriggerKind.Reward, new PlaySfxAction { Command = "horn" }),
         });
 

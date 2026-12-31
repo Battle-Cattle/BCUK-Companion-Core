@@ -31,12 +31,17 @@ public sealed class JoinVoiceAction : BotAction
 
     /// <inheritdoc/>
     private protected override string? FindProblem() =>
-        string.IsNullOrWhiteSpace(ChannelId) ? "Choose a voice channel." : null;
+        string.IsNullOrWhiteSpace(ChannelId) || string.IsNullOrWhiteSpace(GuildId) ? "Choose a voice channel." : null;
 
     /// <inheritdoc/>
     private protected override async Task RunAsync(CompanionClient client, CancellationToken cancellationToken)
     {
+        string? token = client.CurrentToken();
+        client.RequireLogin(token);
         await client.JoinVoiceAsync(ChannelId, cancellationToken).ConfigureAwait(false);
-        client.JoinedGuildId = string.IsNullOrWhiteSpace(GuildId) ? null : GuildId;
+        if (!string.IsNullOrWhiteSpace(GuildId))
+        {
+            client.RememberJoin(GuildId, token);
+        }
     }
 }

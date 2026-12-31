@@ -51,14 +51,17 @@ internal sealed class LoginAccess
     /// <returns>The reason, or null when nothing is known to stop it.</returns>
     public BotUnavailability? Unavailable(string permission)
     {
+        if (!Wanted.Contains(permission))
+        {
+            return new BotUnavailability($"This app doesn't ask for permission to: {ApiPermissions.Describe(permission)}.", false);
+        }
+
         if (!_refused.Contains(permission) && (Info?.Permissions.Contains(permission) ?? true))
         {
             return null;
         }
 
-        return Wanted.Contains(permission)
-            ? new BotUnavailability($"This login isn't allowed to: {ApiPermissions.Describe(permission)}. Log in again to allow it.", true)
-            : new BotUnavailability($"This app doesn't ask for permission to: {ApiPermissions.Describe(permission)}.", false);
+        return new BotUnavailability($"This login isn't allowed to: {ApiPermissions.Describe(permission)}. Log in again to allow it.", true);
     }
 
     /// <summary>Forgets what was known, for a login that has ended or been replaced.</summary>

@@ -45,6 +45,15 @@ public sealed class LoginAccessTests
     }
 
     [Fact]
+    public void Unavailable_BeforeTheLoginIsChecked_StillRefusesWhatTheAppDoesntAskFor()
+    {
+        var unasked = new LoginAccess([]).Unavailable(ApiPermissions.SfxPlay);
+
+        Assert.False(unasked?.LoginHelps);
+        Assert.Contains("doesn't ask", unasked?.Reason);
+    }
+
+    [Fact]
     public async Task Refresh_ReportsWhatIsMissing_AndAnnouncesItOnce()
     {
         var access = new LoginAccess([ApiPermissions.CompanionEvents, ApiPermissions.SfxPlay]);

@@ -142,7 +142,7 @@ public sealed class EventActionMappingsWindowTests : IDisposable
             BotUnavailability? refusal = new("not allowed", true);
             var window = new TestWindow(store, Config(Mapping("Party", new PlaySfxAction { Command = "horn" })))
             {
-                BotAccess = new BotActionAccess(() => client, _ => refusal, () => { }),
+                BotAccess = new BotActionAccess(() => client, _ => refusal, () => true),
             };
             window.Show();
             window.Select(0);

@@ -21,21 +21,53 @@ public sealed partial class CompanionClient
 {
     private readonly BotActionsApiClient _botActions;
 
-    // The server a JoinVoiceAction last joined, and the login and logout counts then.
-    private (string GuildId, (int Logins, int Logouts) Login)? _joinedGuild;
+    // The server a JoinVoiceAction last joined, and the login that joined it.
+    private JoinedServer? _joinedServer;
+
+    // The login the running bot action was started with; calls made under another one are refused.
+    private readonly AsyncLocal<RequiredLogin?> _requiredLogin = new();
 
     /// <summary>
     /// The server <see cref="Actions.LeaveVoiceAction"/> leaves: the one <see cref="Actions.JoinVoiceAction"/> last
-    /// joined with this login. Null when there isn't one.
+    /// joined with the saved login. Null when there isn't one.
     /// </summary>
-    internal string? JoinedGuildId
+    internal JoinedServer? LastJoinedServer =>
+        Volatile.Read(ref _joinedServer) is { } joined && joined.Token == CurrentToken() ? joined : null;
+
+    /// <summary>Records a server joined, unless the login that joined it has since been replaced.</summary>
+    /// <param name="guildId">The server joined.</param>
+    /// <param name="token">The token of the login that joined it.</param>
+    internal void RememberJoin(string guildId, string? token)
     {
-        get => _joinedGuild is { } joined && joined.Login == CurrentLogin ? joined.GuildId : null;
-        set => _joinedGuild = value is null ? null : (value, CurrentLogin);
+        lock (_tokenStoreLock)
+        {
+            if (token is not null && _tokenStore.Load() == token)
+            {
+                _joinedServer = new JoinedServer(guildId, token);
+            }
+        }
     }
 
-    /// <summary>The login and logout counts, which change whenever the saved login does.</summary>
-    private (int Logins, int Logouts) CurrentLogin => (Volatile.Read(ref _loginCount), LogoutCount);
+    /// <summary>Forgets a server once left, unless it has been joined again meanwhile.</summary>
+    /// <param name="left">What <see cref="LastJoinedServer"/> returned before leaving.</param>
+    internal void ForgetJoin(JoinedServer left) => Interlocked.CompareExchange(ref _joinedServer, null, left);
+
+    /// <summary>The saved token, or null when there's none.</summary>
+    /// <returns>The token.</returns>
+    internal string? CurrentToken()
+    {
+        lock (_tokenStoreLock)
+        {
+            return _tokenStore.Load();
+        }
+    }
+
+    /// <summary>
+    /// Refuses the calls the rest of the calling async method makes unless this is still the saved login, checked as
+    /// each request's token is read. A login already required by a caller stays the one required.
+    /// </summary>
+    /// <param name="token">The login's token; null when there was none.</param>
+    internal void RequireLogin(string? token) => _requiredLogin.Value ??= new RequiredLogin(token);
 
     /// <summary>
     /// Raised on a thread-pool thread after one of these calls found the login expired or revoked
@@ -158,6 +190,11 @@ public sealed partial class CompanionClient
             token = _tokenStore.Load() ?? throw new InvalidOperationException("No companion token saved — log in first.");
         }
 
+        if (_requiredLogin.Value is { } required && required.Token != token)
+        {
+            throw new InvalidOperationException("The login changed after this was started, so the bot wasn't asked.");
+        }
+
         try
         {
             return await call(token).ConfigureAwait(false);
@@ -213,4 +250,20 @@ public sealed partial class CompanionClient
         _ = Task.Run(() => SubscriberInvoker.Raise(
             subscribers, this, args, ex => Trace.TraceError("A RejectedLoginNotDiscarded subscriber threw: {0}", ex)));
     }
+
+    /// <summary>A server joined. A class, so each join is distinct from earlier ones to the same server.</summary>
+    /// <param name="guildId">The server.</param>
+    /// <param name="token">The token of the login that joined it.</param>
+    internal sealed class JoinedServer(string guildId, string token)
+    {
+        /// <summary>The server.</summary>
+        public string GuildId { get; } = guildId;
+
+        /// <summary>The token of the login that joined it.</summary>
+        public string Token { get; } = token;
+    }
+
+    /// <summary>The login a bot action was started with.</summary>
+    /// <param name="Token">Its token; null when there was none.</param>
+    private sealed record RequiredLogin(string? Token);
 }

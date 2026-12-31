@@ -117,7 +117,8 @@ internal sealed partial class TrayAppController : IDisposable
             _options, DispatcherScheduler.For(_environment.Dispatcher), (title, text) => _trayIcon.ShowBalloon(title, text));
         _botHost = new Uri(_settings.BotHost);
         _companionClient = CreateCompanionClient(_botHost);
-        BotActionAccess.Current = _botAccess = new BotActionAccess(() => _companionClient, _access.Unavailable, ShowLoginWindow);
+        BotActionAccess.Current = _botAccess = new BotActionAccess(
+            () => _companionClient, _access.Unavailable, ShowLoginAgain, _access.Wanted);
 
         // The updater's balloons go through _trayIcon, which exists by the time it shows any.
         Action<string, string> showBalloon = (title, text) => _environment.Dispatcher.Invoke(() => _trayIcon.ShowBalloon(title, text));
@@ -240,6 +241,15 @@ internal sealed partial class TrayAppController : IDisposable
         _loginWindow.Closed += (_, _) => _loginWindow = null;
         _loginWindow.Show();
         _loginWindow.Activate();
+    }
+
+    /// <summary>Opens the Login window for a dialog that wants a new login.</summary>
+    /// <returns>False when the window was already open, so a modal dialog may be holding it disabled.</returns>
+    private bool ShowLoginAgain()
+    {
+        bool alreadyOpen = _loginWindow is not null;
+        ShowLoginWindow();
+        return !alreadyOpen;
     }
 
     /// <summary>Shows the settings window, or brings the open one to the front.</summary>
