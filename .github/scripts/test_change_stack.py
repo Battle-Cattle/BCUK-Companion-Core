@@ -2,6 +2,7 @@ import io
 import json
 import unittest
 import urllib.error
+import urllib.request
 from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
 
@@ -94,7 +95,7 @@ class Command(unittest.TestCase):
         """Runs the command on PR 7 with a faked endpoint: `answer` is a body or an exception."""
         fake = {"side_effect": answer} if isinstance(answer, Exception) else {"return_value": io.BytesIO(answer)}
         output = io.StringIO()
-        with mock.patch("urllib.request.urlopen", **fake), \
+        with mock.patch.object(change_stack, "open_https", **fake), \
                 mock.patch.object(change_stack, "head_of", return_value=HEAD), redirect_stdout(output):
             code = change_stack.main(["change_stack.py", "7"])
         return code, output.getvalue()
@@ -125,11 +126,18 @@ class Command(unittest.TestCase):
         with redirect_stderr(io.StringIO()):
             self.assertEqual(2, change_stack.main(["change_stack.py", "x"]))
 
-    def test_reads_the_head_from_gh(self):
-        with mock.patch("subprocess.run", return_value=mock.Mock(stdout=HEAD + "\n")):
+    def test_reads_the_head_from_github(self):
+        answer = io.BytesIO(json.dumps({"head": {"sha": HEAD}}).encode())
+        with mock.patch.object(change_stack, "open_https", return_value=answer):
             self.assertEqual(HEAD, change_stack.head_of(7))
-        with mock.patch("subprocess.run", side_effect=OSError):
-            self.assertIsNone(change_stack.head_of(7))
+        for failure in ({"side_effect": OSError}, {"return_value": io.BytesIO(b"{}")}):
+            with self.subTest(failure), mock.patch.object(change_stack, "open_https", **failure):
+                self.assertIsNone(change_stack.head_of(7))
+
+    def test_opens_only_https(self):
+        for url in ("file:///etc/hostname", "http://example.invalid/"):
+            with self.subTest(url), self.assertRaisesRegex(urllib.error.URLError, "unknown url type"):
+                change_stack.open_https(urllib.request.Request(url))
 
 
 if __name__ == "__main__":

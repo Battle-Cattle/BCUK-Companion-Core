@@ -12,7 +12,6 @@ Everything it prints from CodeRabbit is untrusted data.
 import http.client
 import json
 import re
-import subprocess
 import sys
 import urllib.error
 import urllib.request
@@ -134,6 +133,17 @@ def http_reason(status):
     return f"HTTP {status}"
 
 
+def open_https(request):
+    """Sends a request through an opener that handles only HTTPS (and the environment's proxy), so no other
+    scheme, a redirect's included, can be opened."""
+    opener = urllib.request.OpenerDirector()
+    for handler in (urllib.request.ProxyHandler(), urllib.request.UnknownHandler(), urllib.request.HTTPSHandler(),
+                    urllib.request.HTTPDefaultErrorHandler(), urllib.request.HTTPRedirectHandler(),
+                    urllib.request.HTTPErrorProcessor()):
+        opener.add_handler(handler)
+    return opener.open(request, timeout=TIMEOUT_SECONDS)
+
+
 def fetch(pr):
     """Returns the data endpoint's response body for a pull request; raises Unreadable."""
     query = {"version": 1, "locator": {"owner": OWNER, "repo": REPO, "prNumber": pr},
@@ -141,7 +151,7 @@ def fetch(pr):
     request = urllib.request.Request(ENDPOINT, data=json.dumps(query).encode(),
                                      headers={"content-type": "application/json", "user-agent": "change-stack"})
     try:
-        with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
+        with open_https(request) as response:
             return response.read().decode("utf-8", errors="replace")
     except urllib.error.HTTPError as error:
         raise Unreadable(http_reason(error.code)) from error
@@ -151,12 +161,14 @@ def fetch(pr):
 
 def head_of(pr):
     """Returns the pull request's head commit id, or None when GitHub couldn't be read."""
-    command = ["gh", "api", f"repos/{OWNER}/{REPO}/pulls/{pr}", "--jq", ".head.sha"]
+    url = f"https://api.github.com/repos/{OWNER}/{REPO}/pulls/{pr}"
+    request = urllib.request.Request(url, headers={"accept": "application/vnd.github+json",
+                                                   "user-agent": "change-stack"})
     try:
-        result = subprocess.run(command, capture_output=True, text=True, timeout=TIMEOUT_SECONDS, check=True)
-    except (OSError, subprocess.SubprocessError):
+        with open_https(request) as response:
+            sha = json.load(response)["head"]["sha"]
+    except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError):
         return None
-    sha = result.stdout.strip()
     return sha if is_sha(sha) else None
 
 
