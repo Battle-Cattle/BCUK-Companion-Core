@@ -119,16 +119,10 @@ internal sealed partial class TrayAppController
         });
 
     /// <summary>A browser login couldn't confirm it revoked the key it replaced: tells the user to.</summary>
-    /// <param name="sender">The client that logged in; a replaced one is ignored.</param>
+    /// <param name="sender">The client that logged in. One since replaced still counts: its old key is still live.</param>
     /// <param name="e">Unused.</param>
     private void OnReplacedLoginNotRevoked(object? sender, EventArgs e) =>
-        _ = _environment.Dispatcher.InvokeAsync(() =>
-        {
-            if (ReferenceEquals(sender, _companionClient))
-            {
-                Announce(ReplacedKeyNotRevokedMessage);
-            }
-        });
+        _ = _environment.Dispatcher.InvokeAsync(() => Announce(ReplacedKeyNotRevokedMessage));
 
     /// <summary>The balloon for a login the bot no longer accepts, while starting quietly.</summary>
     private string InvalidLoginMessage =>

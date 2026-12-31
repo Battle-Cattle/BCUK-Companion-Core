@@ -94,6 +94,61 @@ public class DpapiFileTokenStoreTests
 
     [SkippableFact]
     [Trait("Platform", "Windows")]
+    public void AFailedSave_KeepsTheSavedLoginsMark()
+    {
+        Skip.IfNot(OperatingSystem.IsWindows(), "DPAPI is only supported on Windows.");
+
+        string path = Path.Combine(Path.GetTempPath(), $"bcuk-companion-test-{Guid.NewGuid()}.bin");
+        // A folder where the token's temp file goes makes writing a token fail.
+        string blocker = path + AtomicFile.TempSuffix;
+        var store = new DpapiFileTokenStore(path);
+        try
+        {
+            store.SaveFromBrowserLogin("issued");
+            Directory.CreateDirectory(blocker);
+
+            Assert.ThrowsAny<Exception>(() => store.SaveFromBrowserLogin("newer"));
+
+            Assert.Equal("issued", store.Load());
+            Assert.True(store.IsFromBrowserLogin("issued"));
+        }
+        finally
+        {
+            Directory.Delete(blocker);
+            store.Clear();
+        }
+    }
+
+    [SkippableFact]
+    [Trait("Platform", "Windows")]
+    public void ALockedMark_DoesNotFailAClearOrADifferentLogin()
+    {
+        Skip.IfNot(OperatingSystem.IsWindows(), "DPAPI is only supported on Windows.");
+
+        string path = Path.Combine(Path.GetTempPath(), $"bcuk-companion-test-{Guid.NewGuid()}.bin");
+        var store = new DpapiFileTokenStore(path);
+        try
+        {
+            store.SaveFromBrowserLogin("issued");
+            // Readable, but it can't be deleted.
+            using (new FileStream(path + ".browser", FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                store.Save("pasted");
+                Assert.Equal("pasted", store.Load());
+                Assert.False(store.IsFromBrowserLogin("pasted"));
+
+                store.Clear();
+                Assert.Null(store.Load());
+            }
+        }
+        finally
+        {
+            store.Clear();
+        }
+    }
+
+    [SkippableFact]
+    [Trait("Platform", "Windows")]
     public void ALockedTokenFileMakesLoadThrowButNotIsLoggedIn()
     {
         Skip.IfNot(OperatingSystem.IsWindows(), "DPAPI is only supported on Windows.");

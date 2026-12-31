@@ -42,7 +42,9 @@ public sealed partial class CompanionClient
         lock (_tokenStoreLock)
         {
             // Asked before saving, which replaces what the store remembers.
-            replaced = previous is not null && previous != token && LoadReplacedToken().Token == previous
+            (string? current, bool unreadableNow) = LoadReplacedToken();
+            unreadable |= unreadableNow;
+            replaced = previous is not null && previous != token && current == previous
                 && _tokenStore.IsFromBrowserLogin(previous);
             SaveLogin(token, fromBrowser: true);
         }

@@ -355,7 +355,10 @@ internal sealed partial class TrayAppController : IDisposable
         _settingsWindow?.UpdateConnectionStatus(false);
     }
 
-    /// <summary>Stops a replaced client's events reaching the tray.</summary>
+    /// <summary>
+    /// Stops a replaced client's events reaching the tray, except that it couldn't revoke the key it
+    /// replaced, which may only be known after the client is gone.
+    /// </summary>
     /// <param name="client">The client being replaced.</param>
     private void DetachClientEvents(CompanionClient client)
     {
@@ -366,7 +369,6 @@ internal sealed partial class TrayAppController : IDisposable
         client.ListenLoopFaulted -= OnListenLoopFaulted;
         client.Events.SubscriberFailed -= OnSubscriberFailed;
         client.LoginRejected -= OnLoginRejected;
-        client.ReplacedLoginNotRevoked -= OnReplacedLoginNotRevoked;
         client.RejectedLoginNotDiscarded -= OnRejectedLoginNotDiscarded;
     }
 

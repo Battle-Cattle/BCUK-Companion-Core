@@ -846,6 +846,52 @@ public sealed class TrayAppControllerTests : IDisposable
     }
 
     [SkippableFact]
+    public void AnOldKeyNotRevoked_IsStillSaidAfterChangingServer()
+    {
+        WindowsOnly.Skip();
+        new DpapiFileTokenStore(AppPaths.TokenFile).SaveFromBrowserLogin("old-token");
+        using var release = new ManualResetEventSlim();
+        bot.Respond = request =>
+        {
+            if (request.RequestUri?.AbsolutePath == "/api/companion/oauth/token")
+            {
+                return RouteHttpHandler.Json("""{"token":"issued"}""");
+            }
+
+            if (request.Headers.Authorization?.Parameter == "old-token"
+                && request.RequestUri?.AbsolutePath == "/api/companion/token/revoke")
+            {
+                release.Wait(TimeSpan.FromSeconds(30));
+                return RouteHttpHandler.Json("{}", HttpStatusCode.ServiceUnavailable);
+            }
+
+            return RouteHttpHandler.Json("{}");
+        };
+        WpfTest.Run(async () =>
+        {
+            using var controller = Controller(WithoutEvents());
+            controller.Start();
+            var oldClient = controller.Client;
+            using var http = new HttpClient(new HttpClientHandler { UseProxy = false });
+            await oldClient.LoginWithBrowserAsync(url =>
+            {
+                var query = System.Web.HttpUtility.ParseQueryString(url.Query);
+                _ = Task.Run(() => http.GetAsync($"{query["redirect_uri"]}?code=c&state={Uri.EscapeDataString(query["state"]!)}"));
+                return Task.CompletedTask;
+            });
+
+            controller.ShowLoginWindow();
+            var login = Assert.IsType<BCUKCompanion.TrayApp.Views.LoginWindow>(controller.LoginWindow);
+            login.ServerHostBox.Text = "https://other.example";
+            WpfTest.Click(login.ChangeServerButton);
+            Assert.NotSame(oldClient, controller.Client);
+            release.Set();
+
+            await WpfTest.WaitUntil(() => Balloon(controller).Contains("previous key may still work"));
+        });
+    }
+
+    [SkippableFact]
     public void AStreamRefusedForItsPermission_SaysToLogInAgain()
     {
         WindowsOnly.Skip();

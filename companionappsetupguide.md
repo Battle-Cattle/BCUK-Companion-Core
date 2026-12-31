@@ -293,7 +293,10 @@ Run this against the bot's database before the feature will work.
   transaction — a code can't be "burned" without successfully producing a
   usable token.
 - A user can have several keys at once; issuing a new one doesn't revoke the
-  others. An app should revoke a token it was issued and then replaces (Core
-  tries to after a browser login, and says if the bot didn't confirm it; a
-  pasted token is left alone, as another device may share it), and the user can
-  revoke any key from the dashboard.
+  others. An app should revoke a token it was issued and then replaces, and the
+  user can revoke any key from the dashboard. After a browser login, Core tries
+  to revoke the old token only if its token store knows a browser login issued
+  it, and says if the bot didn't confirm it. A pasted token is left alone, as
+  another device may share it. A custom `ITokenStore` that doesn't implement
+  `SaveFromBrowserLogin` and `IsFromBrowserLogin` can't tell, so Core revokes
+  nothing and gives no warning: such an app has to manage old keys itself.

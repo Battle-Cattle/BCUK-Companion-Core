@@ -1,5 +1,6 @@
 using System.Net;
 using BCUKCompanion.Core.Auth;
+using BCUKCompanion.Core.Tokens;
 using Xunit;
 
 namespace BCUKCompanion.Core.Tests;
@@ -49,6 +50,39 @@ public sealed class LoginAndLogoutTests
         Assert.NotNull(browser.Callback);
         using var page = await browser.Callback;
         Assert.Equal(HttpStatusCode.BadGateway, page.StatusCode);
+    }
+
+    [Fact]
+    public async Task LoginWithBrowserAsync_SaysSoWhenTheOldKeyCantBeReadAgain()
+    {
+        var store = new SecondReadFailsTokenStore();
+        var bot = new RouteRecorder();
+        using var client = new CompanionClient(BotHost, store, new HttpClient(bot));
+        var notRevoked = new TaskCompletionSource();
+        client.ReplacedLoginNotRevoked += (_, _) => notRevoked.TrySetResult();
+        using var browser = new FakeBrowser();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+
+        await client.LoginWithBrowserAsync(browser.Open, timeout.Token);
+
+        await notRevoked.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal("issued", store.Saved);
+        Assert.Empty(bot.Revoked);
+    }
+
+    private sealed class SecondReadFailsTokenStore : ITokenStore
+    {
+        private int _reads;
+
+        public string Saved { get; private set; } = "old";
+
+        public string? Load() => ++_reads == 2 ? throw new IOException("locked") : Saved;
+
+        public void Save(string token) => Saved = token;
+
+        public void Clear() { }
+
+        public bool IsFromBrowserLogin(string token) => true;
     }
 
     [Fact]

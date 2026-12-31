@@ -55,8 +55,14 @@ public sealed class DpapiFileTokenStore : ITokenStore
     /// <param name="token">The companion bearer token to save.</param>
     public void Save(string token)
     {
-        // First, so a failure can only leave a token unmarked, never a pasted one marked.
-        DeleteIfFolderExists(_browserMarkPath);
+        // A mark for another token goes only once the new one is written, so a failed save keeps it.
+        // One that could be for this token goes first: a pasted token must never stay marked.
+        bool markedForAnother = IsMarkedForAnother(token);
+        if (!markedForAnother)
+        {
+            DeleteIfFolderExists(_browserMarkPath);
+        }
+
         byte[] plaintext = Encoding.UTF8.GetBytes(token);
         try
         {
@@ -70,6 +76,11 @@ public sealed class DpapiFileTokenStore : ITokenStore
         finally
         {
             CryptographicOperations.ZeroMemory(plaintext);
+        }
+
+        if (markedForAnother)
+        {
+            TryDeleteMark();
         }
     }
 
@@ -106,6 +117,34 @@ public sealed class DpapiFileTokenStore : ITokenStore
         }
     }
 
+    /// <summary>Whether there's a readable mark that's for some token other than <paramref name="token"/>.</summary>
+    /// <param name="token">The token about to be saved.</param>
+    /// <returns>False without a mark, or when it can't be read.</returns>
+    private bool IsMarkedForAnother(string token)
+    {
+        try
+        {
+            return File.Exists(_browserMarkPath) && !File.ReadAllBytes(_browserMarkPath).AsSpan().SequenceEqual(Hash(token));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Deletes a mark that no longer matters; failing is only traced, as it matches no saved token.</summary>
+    private void TryDeleteMark()
+    {
+        try
+        {
+            DeleteIfFolderExists(_browserMarkPath);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Trace.TraceWarning("Couldn't delete the old browser login's mark: {0}", ex.Message);
+        }
+    }
+
     /// <summary>The mark for a token.</summary>
     /// <param name="token">The token.</param>
     /// <returns>Its SHA-256 hash.</returns>
@@ -119,7 +158,8 @@ public sealed class DpapiFileTokenStore : ITokenStore
         // throws if the folder itself is missing (nothing was ever saved).
         DeleteIfFolderExists(_filePath);
         DeleteIfFolderExists(_tempPath);
-        DeleteIfFolderExists(_browserMarkPath);
+        // Not allowed to fail a logout whose token is already gone: it still has to be revoked.
+        TryDeleteMark();
     }
 
     /// <summary>Deletes <paramref name="path"/>; a missing file or folder is not an error.</summary>
