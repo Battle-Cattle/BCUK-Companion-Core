@@ -820,6 +820,32 @@ public sealed class TrayAppControllerTests : IDisposable
     }
 
     [SkippableFact]
+    public void ABrowserLogin_ThatCantRevokeTheOldKey_SaysSo()
+    {
+        WindowsOnly.Skip();
+        SaveToken("old-token");
+        bot.Respond = request => request.RequestUri?.AbsolutePath == "/api/companion/oauth/token"
+            ? RouteHttpHandler.Json("""{"token":"issued"}""")
+            : RouteHttpHandler.Json("{}", HttpStatusCode.ServiceUnavailable);
+        WpfTest.Run(async () =>
+        {
+            using var controller = Controller();
+            controller.Start();
+            using var http = new HttpClient(new HttpClientHandler { UseProxy = false });
+
+            // Plays the browser: follows the bot's redirect back to the loopback listener.
+            await controller.Client.LoginWithBrowserAsync(url =>
+            {
+                var query = System.Web.HttpUtility.ParseQueryString(url.Query);
+                _ = Task.Run(() => http.GetAsync($"{query["redirect_uri"]}?code=c&state={Uri.EscapeDataString(query["state"]!)}"));
+                return Task.CompletedTask;
+            });
+
+            await WpfTest.WaitUntil(() => Balloon(controller).Contains("previous key may still work"));
+        });
+    }
+
+    [SkippableFact]
     public void AStreamRefusedForItsPermission_SaysToLogInAgain()
     {
         WindowsOnly.Skip();

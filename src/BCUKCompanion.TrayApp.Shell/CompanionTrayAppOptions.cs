@@ -26,8 +26,9 @@ public sealed class CompanionTrayAppOptions
     /// <summary>
     /// What the app asks to be allowed to do when the user logs in (see <see cref="ApiPermissions"/>);
     /// the user can untick any on the bot's consent page. The default is events only. Without
-    /// <see cref="ApiPermissions.CompanionEvents"/> the shell never opens the event stream. Someone
-    /// already logged in with less is asked to log in again.
+    /// <see cref="ApiPermissions.CompanionEvents"/> the shell never opens the event stream; an empty
+    /// list counts as events only, as the bot reads it. Someone already logged in with less is asked
+    /// to log in again.
     /// </summary>
     public IReadOnlyList<string> Permissions { get; init; } = [ApiPermissions.CompanionEvents];
 

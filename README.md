@@ -176,7 +176,7 @@ The default is `companion.events` only. The login sends `DisplayName`, the
 computer's name and these permissions, and the user can untick any of them.
 Someone logged in with less is asked to log in again, and Settings shows what
 the login can do. An app that leaves out `companion.events` never opens the
-event stream. A missing permission (`CompanionPermissionException`) or an
+event stream (an empty list counts as events only). A missing permission (`CompanionPermissionException`) or an
 unapproved server (`CompanionServerApprovalException`) leaves the user logged
 in; only an expired or revoked key logs them out.
 

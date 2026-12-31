@@ -52,6 +52,73 @@ public sealed class LoginAndLogoutTests
     }
 
     [Fact]
+    public async Task LoginWithBrowserAsync_LeavesALoginSavedWhileTheBrowserWasOpen()
+    {
+        var store = new FakeTokenStore();
+        store.Save("old");
+        var bot = new RouteRecorder();
+        using var client = new CompanionClient(BotHost, store, new HttpClient(bot));
+        using var browser = new FakeBrowser();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+
+        await client.LoginWithBrowserAsync(
+            url =>
+            {
+                client.SetManualToken("pasted-meanwhile");
+                return browser.Open(url);
+            },
+            timeout.Token);
+
+        Assert.Equal("issued", store.Load());
+        Assert.Equal(LogoutResult.NoToken, await client.ReplacedLoginRevoke);
+        Assert.Empty(bot.Revoked);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LoginWithBrowserAsync_SaysWhenTheReplacedKeyMayStillWork(bool unreadable)
+    {
+        var store = new OldTokenStore(unreadable);
+        using var client = new CompanionClient(BotHost, store, new HttpClient(new RouteRecorder(HttpStatusCode.ServiceUnavailable)));
+        var told = new TaskCompletionSource();
+        client.ReplacedLoginNotRevoked += (_, _) => told.TrySetResult();
+        using var browser = new FakeBrowser();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+
+        await client.LoginWithBrowserAsync(browser.Open, timeout.Token);
+
+        await told.Task.WaitAsync(TimeSpan.FromSeconds(10));
+    }
+
+    private sealed class OldTokenStore(bool unreadable) : Tokens.ITokenStore
+    {
+        private string token = "old";
+
+        public string? Load() => unreadable ? throw new IOException("locked") : token;
+
+        public void Save(string value) => token = value;
+
+        public void Clear() => token = "";
+    }
+
+    private sealed class RouteRecorder(HttpStatusCode revokeStatus = HttpStatusCode.OK) : HttpMessageHandler
+    {
+        public List<string> Revoked { get; } = [];
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (request.RequestUri?.AbsolutePath != "/api/companion/token/revoke")
+            {
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"token":"issued"}""") });
+            }
+
+            Revoked.Add(request.Headers.Authorization?.Parameter ?? "");
+            return Task.FromResult(new HttpResponseMessage(revokeStatus) { Content = new StringContent("""{"ok":true}""") });
+        }
+    }
+
+    [Fact]
     public async Task LoginWithBrowserAsync_SavesTheIssuedToken()
     {
         var store = new FakeTokenStore();

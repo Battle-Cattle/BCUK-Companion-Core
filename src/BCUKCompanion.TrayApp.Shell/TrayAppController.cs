@@ -366,6 +366,7 @@ internal sealed partial class TrayAppController : IDisposable
         client.ListenLoopFaulted -= OnListenLoopFaulted;
         client.Events.SubscriberFailed -= OnSubscriberFailed;
         client.LoginRejected -= OnLoginRejected;
+        client.ReplacedLoginNotRevoked -= OnReplacedLoginNotRevoked;
         client.RejectedLoginNotDiscarded -= OnRejectedLoginNotDiscarded;
     }
 
@@ -389,6 +390,7 @@ internal sealed partial class TrayAppController : IDisposable
         client.ListenLoopFaulted += OnListenLoopFaulted;
         client.Events.SubscriberFailed += OnSubscriberFailed;
         client.LoginRejected += OnLoginRejected;
+        client.ReplacedLoginNotRevoked += OnReplacedLoginNotRevoked;
         client.RejectedLoginNotDiscarded += OnRejectedLoginNotDiscarded;
 
         // The connect-time catch-up returns recent activity whether or not a previous run already

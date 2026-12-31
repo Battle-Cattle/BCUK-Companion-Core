@@ -11,6 +11,10 @@ internal sealed partial class TrayAppController
     /// <summary>The tray's status for a logged-in app that doesn't use the event stream.</summary>
     private const string LoggedInStatus = "Logged in";
 
+    /// <summary>The balloon for a browser login whose replaced key may still work.</summary>
+    internal const string ReplacedKeyNotRevokedMessage =
+        "You're logged in, but your previous key may still work. Revoke it on the bot's API Keys page.";
+
     private readonly LoginAccess _access;
 
     /// <summary>
@@ -62,7 +66,7 @@ internal sealed partial class TrayAppController
     }
 
     /// <summary>Shows what the login can do in the open Settings window, if any.</summary>
-    private void ShowAccess() => _settingsWindow?.ShowAccess(_access.Describe(), _access.Missing.Count > 0);
+    private void ShowAccess() => _settingsWindow?.ShowAccess(_access.Describe(), _access.OffersLogin);
 
     /// <summary>Shows <paramref name="text"/> as a balloon, if there is any.</summary>
     /// <param name="text">The balloon's body, or null to show nothing.</param>
@@ -112,6 +116,18 @@ internal sealed partial class TrayAppController
             _trayIcon.ShowBalloon(_options.DisplayName, $"Couldn't discard the rejected login: {failure.Error.Message}");
             // Open even when starting quietly: the tray still says Account, and this balloon mustn't be replaced.
             ShowLoginWindow();
+        });
+
+    /// <summary>A browser login couldn't confirm it revoked the key it replaced: tells the user to.</summary>
+    /// <param name="sender">The client that logged in; a replaced one is ignored.</param>
+    /// <param name="e">Unused.</param>
+    private void OnReplacedLoginNotRevoked(object? sender, EventArgs e) =>
+        _ = _environment.Dispatcher.InvokeAsync(() =>
+        {
+            if (ReferenceEquals(sender, _companionClient))
+            {
+                Announce(ReplacedKeyNotRevokedMessage);
+            }
         });
 
     /// <summary>The balloon for a login the bot no longer accepts, while starting quietly.</summary>

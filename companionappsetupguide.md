@@ -293,5 +293,6 @@ Run this against the bot's database before the feature will work.
   transaction — a code can't be "burned" without successfully producing a
   usable token.
 - A user can have several keys at once; issuing a new one doesn't revoke the
-  others. An app should revoke the token it replaces (Core does, after a
-  browser login), and the user can revoke any key from the dashboard.
+  others. An app should revoke the token it replaces (Core tries to after a
+  browser login, and says if the bot didn't confirm it), and the user can
+  revoke any key from the dashboard.

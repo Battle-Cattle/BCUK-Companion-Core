@@ -53,7 +53,7 @@ public partial class SettingsWindow : Window
     }
 
     /// <summary>Asks for the Login window, to log in again.</summary>
-    /// <param name="sender">The "Log in again to allow this" button (unused).</param>
+    /// <param name="sender">The "Log in again" button (unused).</param>
     /// <param name="e">Click event data (unused).</param>
     private void LoginAgainButton_Click(object sender, RoutedEventArgs e) => LoginAgainRequested?.Invoke(this, EventArgs.Empty);
 
@@ -131,7 +131,7 @@ public partial class SettingsWindow : Window
         IsEnabled = true;
         LogOutButton.IsEnabled = false;
         StatusText.Text = "Logged out on this PC, but the bot didn't confirm the token was revoked, so a copy of it "
-            + "may still work. Logging in again replaces it, or revoke it from the bot's dashboard.";
+            + "may still work. Logging in again doesn't revoke it: do that on the bot's API Keys page.";
     }
 
     /// <summary>Closes the window.</summary>

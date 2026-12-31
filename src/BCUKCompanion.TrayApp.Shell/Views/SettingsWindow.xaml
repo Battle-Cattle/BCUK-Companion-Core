@@ -31,7 +31,7 @@
         <ScrollViewer Grid.Row="6" VerticalScrollBarVisibility="Auto" Margin="0,8,0,0">
             <StackPanel>
                 <TextBlock x:Name="AccessText" TextWrapping="Wrap" />
-                <Button x:Name="LoginAgainButton" Content="Log in again to allow this" HorizontalAlignment="Left"
+                <Button x:Name="LoginAgainButton" Content="Log in again" HorizontalAlignment="Left"
                         Padding="10,2" Margin="0,8,0,0" Visibility="Collapsed" Click="LoginAgainButton_Click" />
             </StackPanel>
         </ScrollViewer>

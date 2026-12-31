@@ -74,6 +74,24 @@ public sealed class LoginAccessTests
         Assert.False(access.Allow(ApiPermissions.CompanionEvents));
     }
 
+    [Theory]
+    [InlineData("approved", true, true)]
+    [InlineData("approved", false, false)]
+    [InlineData("pending", true, false)]
+    public async Task AServerWantingANewKey_OffersALogin(string status, bool regenerate, bool offered)
+    {
+        var access = new LoginAccess([ApiPermissions.SfxPlay]);
+        using var client = Client($$"""
+            {"ok":true,"permissions":["sfx.play"],"expiresAt":"2027-01-01T00:00:00Z",
+             "servers":[{"guildId":"1","name":"Home","status":"{{status}}","regenerateRequired":{{(regenerate ? "true" : "false")}}}]}
+            """);
+
+        await access.RefreshAsync(client);
+
+        Assert.Empty(access.Missing);
+        Assert.Equal(offered, access.OffersLogin);
+    }
+
     [Fact]
     public async Task AFailedCheck_SaysWhy()
     {

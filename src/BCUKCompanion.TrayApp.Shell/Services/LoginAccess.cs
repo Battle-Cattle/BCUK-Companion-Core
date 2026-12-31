@@ -42,6 +42,9 @@ internal sealed class LoginAccess
     public IReadOnlyList<string> Missing =>
         Wanted.Where(p => _refused.Contains(p) || (Info is not null && !Info.Permissions.Contains(p))).ToList();
 
+    /// <summary>Whether a new login would help: something wanted is missing, or a server wants a newer key.</summary>
+    public bool OffersLogin => Missing.Count > 0 || (Info?.Servers.Any(NeedsNewKey) ?? false);
+
     /// <summary>Forgets what was known, for a login that has ended or been replaced.</summary>
     public void Clear()
     {
@@ -135,5 +138,11 @@ internal sealed class LoginAccess
     /// <param name="server">The server's entry.</param>
     /// <returns>Its status, or that a new login is needed there.</returns>
     private static string ServerState(ApiKeyServer server) =>
-        server.Status == ApiKeyServer.Approved && server.RegenerateRequired ? "log in again to use it here" : server.Status;
+        NeedsNewKey(server) ? "log in again to use it here" : server.Status;
+
+    /// <summary>Whether a server has approved the user but refuses this key until a new one is made.</summary>
+    /// <param name="server">The server's entry.</param>
+    /// <returns>True when logging in again would let the app use it.</returns>
+    private static bool NeedsNewKey(ApiKeyServer server) =>
+        server.Status == ApiKeyServer.Approved && server.RegenerateRequired;
 }
