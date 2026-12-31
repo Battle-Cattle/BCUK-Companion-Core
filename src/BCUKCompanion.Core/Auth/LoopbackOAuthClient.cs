@@ -37,10 +37,23 @@ public sealed class LoopbackOAuthClient
     /// <param name="timeout">How long to wait for the bot's redirect; 5 minutes when null.</param>
     /// <param name="cancellationToken">Cancels the login.</param>
     /// <returns>A task whose result is the bearer token the bot issued.</returns>
-    public async Task<string> LoginAsync(
+    public Task<string> LoginAsync(
         Func<Uri, Task> openBrowser,
         TimeSpan? timeout = null,
         CancellationToken cancellationToken = default)
+        => LoginAsync(openBrowser, request: null, timeout, cancellationToken);
+
+    /// <summary>Like <see cref="LoginAsync(Func{Uri, Task}, TimeSpan?, CancellationToken)"/>, also saying which app is logging in and what it asks for.</summary>
+    /// <param name="openBrowser">Opens the given login URL in the user's browser.</param>
+    /// <param name="request">The app's name, device and permissions; null sends none, which the bot treats as events only.</param>
+    /// <param name="timeout">How long to wait for the bot's redirect; 5 minutes when null.</param>
+    /// <param name="cancellationToken">Cancels the login.</param>
+    /// <returns>A task whose result is the bearer token the bot issued.</returns>
+    internal async Task<string> LoginAsync(
+        Func<Uri, Task> openBrowser,
+        CompanionLoginRequest? request,
+        TimeSpan? timeout,
+        CancellationToken cancellationToken)
     {
         string state = GenerateState();
         string codeVerifier = GenerateState();
@@ -50,7 +63,7 @@ public sealed class LoopbackOAuthClient
 
         try
         {
-            Uri loginUrl = BuildLoginUrl(redirectUri, state, CodeChallenge(codeVerifier));
+            Uri loginUrl = BuildLoginUrl(redirectUri, state, CodeChallenge(codeVerifier), request);
             await openBrowser(loginUrl).ConfigureAwait(false);
 
             (HttpListenerContext context, string code) = await LoopbackCallbackListener.WaitForCallbackAsync(
@@ -84,11 +97,13 @@ public sealed class LoopbackOAuthClient
     /// <param name="redirectUri">The loopback URL the bot redirects back to.</param>
     /// <param name="state">The random OAuth <c>state</c> the redirect must echo.</param>
     /// <param name="codeChallenge">The PKCE S256 challenge derived from the code verifier.</param>
+    /// <param name="request">The app's name, device and permissions, or null to send none.</param>
     /// <returns>The absolute <c>/companion/login</c> URL on the bot host, with those values as query parameters.</returns>
-    internal Uri BuildLoginUrl(Uri redirectUri, string state, string codeChallenge)
+    internal Uri BuildLoginUrl(Uri redirectUri, string state, string codeChallenge, CompanionLoginRequest? request = null)
     {
         string query = $"redirect_uri={Uri.EscapeDataString(redirectUri.ToString())}&state={Uri.EscapeDataString(state)}"
-            + $"&code_challenge={Uri.EscapeDataString(codeChallenge)}&code_challenge_method=S256";
+            + $"&code_challenge={Uri.EscapeDataString(codeChallenge)}&code_challenge_method=S256"
+            + request?.ToQuery();
         return new Uri(_botHost, $"/companion/login?{query}");
     }
 
@@ -174,6 +189,14 @@ public sealed class LoopbackOAuthClient
     /// <param name="body">The response body text.</param>
     /// <param name="statusCode">The response's HTTP status code.</param>
     /// <returns>An exception carrying the body's <c>error</c> string, or a message naming the status when it has none.</returns>
-    internal static CompanionAuthException ExchangeFailure(string body, int statusCode) =>
-        new(JsonHelpers.TryGetString(body, "error") ?? $"Token exchange failed with status {statusCode}.", statusCode);
+    internal static CompanionAuthException ExchangeFailure(string body, int statusCode)
+    {
+        string? error = JsonHelpers.TryGetString(body, "error");
+        if (error == "key_limit")
+        {
+            error = "You have too many API keys on the bot. Revoke one on its API Keys page, then log in again.";
+        }
+
+        return new CompanionAuthException(error ?? $"Token exchange failed with status {statusCode}.", statusCode);
+    }
 }

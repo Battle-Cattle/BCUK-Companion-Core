@@ -11,7 +11,7 @@ namespace BCUKCompanion.Core;
 /// High-level entry point a companion app wires up: login (OAuth loopback
 /// or manual token), then start/stop listening for live redemption events.
 /// </summary>
-public sealed class CompanionClient : IDisposable
+public sealed partial class CompanionClient : IDisposable
 {
     private readonly HttpClient _httpClient;
     private readonly bool _ownsHttpClient;
@@ -123,6 +123,7 @@ public sealed class CompanionClient : IDisposable
         _httpClient = httpClient ?? new HttpClient();
         _oauthClient = new LoopbackOAuthClient(_httpClient, botHost);
         _api = new CompanionApiClient(_httpClient, botHost, tokenStore);
+        _botActions = new BotActionsApiClient(_api);
         Events = new CompanionEventStream(_httpClient, botHost);
     }
 
@@ -231,16 +232,52 @@ public sealed class CompanionClient : IDisposable
     public Task<bool> ReportRedemptionProgressAsync(string redemptionId, CancellationToken cancellationToken = default)
         => _api.ReportRedemptionProgressAsync(redemptionId, cancellationToken);
 
-    /// <summary>Runs the loopback OAuth login flow (Option A) and saves the resulting token.</summary>
+    /// <summary>
+    /// The app name, device and permissions <see cref="LoginWithBrowserAsync"/> asks for. Null (the
+    /// default) sends none, so the bot issues a key that can only receive events.
+    /// </summary>
+    public CompanionLoginRequest? LoginRequest { get; set; }
+
+    /// <summary>Test seam: the most recent background revoke of a login replaced by a new one.</summary>
+    internal Task<LogoutResult> ReplacedLoginRevoke { get; private set; } = Task.FromResult(LogoutResult.NoToken);
+
+    /// <summary>
+    /// Runs the loopback OAuth login flow (Option A) and saves the resulting token. A token this
+    /// replaces is then revoked on the bot in the background (best-effort), so old keys don't pile up.
+    /// A login that fails or is canceled keeps the old token.
+    /// </summary>
     /// <param name="openBrowser">Opens the given login URL in the user's browser.</param>
     /// <param name="cancellationToken">Cancels the login.</param>
     /// <returns>A task that completes once the issued token has been saved.</returns>
     public async Task LoginWithBrowserAsync(Func<Uri, Task> openBrowser, CancellationToken cancellationToken = default)
     {
-        string token = await _oauthClient.LoginAsync(openBrowser, cancellationToken: cancellationToken).ConfigureAwait(false);
+        string token = await _oauthClient.LoginAsync(openBrowser, LoginRequest, timeout: null, cancellationToken).ConfigureAwait(false);
+        string? replaced;
         lock (_tokenStoreLock)
         {
+            replaced = LoadReplacedToken();
             _tokenStore.Save(token);
+        }
+
+        if (replaced is not null && replaced != token)
+        {
+            // Not the caller's token: the login has succeeded, so canceling it now mustn't keep the old key alive.
+            ReplacedLoginRevoke = _api.RevokeTokenAsync(replaced, CancellationToken.None);
+        }
+    }
+
+    /// <summary>The token about to be replaced, if it can be read.</summary>
+    /// <returns>The saved token, or null when there is none or its file can't be read, which mustn't stop the new login being saved.</returns>
+    private string? LoadReplacedToken()
+    {
+        try
+        {
+            return _tokenStore.Load();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Trace.TraceWarning("Couldn't read the login being replaced, so it isn't revoked: {0}", ex.Message);
+            return null;
         }
     }
 

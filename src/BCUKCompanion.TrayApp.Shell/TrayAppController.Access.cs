@@ -1,0 +1,98 @@
+using BCUKCompanion.Core;
+using BCUKCompanion.Core.Events;
+using BCUKCompanion.TrayApp.Services;
+
+namespace BCUKCompanion.TrayApp;
+
+// What the current login can do, and what that means for the event stream and the windows.
+/// <content>Login permissions.</content>
+internal sealed partial class TrayAppController
+{
+    /// <summary>The tray's status for a logged-in app that doesn't use the event stream.</summary>
+    private const string LoggedInStatus = "Logged in";
+
+    private readonly LoginAccess _access;
+
+    /// <summary>
+    /// Puts a logged-in client to work: listens for events, or, for an app without them, just shows
+    /// it's logged in. Then checks what the login can do.
+    /// </summary>
+    private void StartSession()
+    {
+        if (_access.ReceivesEvents)
+        {
+            _companionClient.StartListening();
+        }
+        else
+        {
+            _isConnected = true;
+            _isStartingQuietly = false;
+            _trayIcon.SetStatus(_options.DisplayName, LoggedInStatus);
+            _trayIcon.SetConnected(true);
+            _settingsWindow?.UpdateConnectionStatus(true);
+        }
+
+        _ = RefreshAccessAsync();
+    }
+
+    /// <summary>Asks the bot what the login can do, shows it in an open Settings window, and says once if something's missing.</summary>
+    /// <returns>A task that completes once the answer has been shown; it never faults for a bot or network failure.</returns>
+    private async Task RefreshAccessAsync()
+    {
+        CompanionClient client = _companionClient;
+        if (!client.IsLoggedIn)
+        {
+            _access.Clear();
+            ShowAccess();
+            return;
+        }
+
+        if (await _access.RefreshAsync(client).ConfigureAwait(true) && ReferenceEquals(client, _companionClient))
+        {
+            ShowAccess();
+            Announce(_access.TakeAnnouncement());
+        }
+    }
+
+    /// <summary>Shows what the login can do in the open Settings window, if any.</summary>
+    private void ShowAccess() => _settingsWindow?.ShowAccess(_access.Describe(), _access.Missing.Count > 0);
+
+    /// <summary>Shows <paramref name="text"/> as a balloon, if there is any.</summary>
+    /// <param name="text">The balloon's body, or null to show nothing.</param>
+    private void Announce(string? text)
+    {
+        if (text is not null)
+        {
+            _trayIcon.ShowBalloon(_options.DisplayName, text);
+        }
+    }
+
+    /// <summary>A request found the login expired or revoked, and the client has discarded it: asks for a new one.</summary>
+    /// <param name="sender">The client that was rejected; a replaced one is ignored.</param>
+    /// <param name="rejection">Why the bot refused it.</param>
+    private void OnLoginRejected(object? sender, CompanionAuthException rejection) =>
+        _ = _environment.Dispatcher.InvokeAsync(() =>
+        {
+            // A login saved since is kept.
+            if (!ReferenceEquals(sender, _companionClient) || _companionClient.IsLoggedIn)
+            {
+                return;
+            }
+
+            _access.Clear();
+            ShowAccess();
+            _trayIcon.SetLoggedIn(false);
+            ResetConnectionStatus();
+            if (_access.ReceivesEvents)
+            {
+                // As the event stream reports it, whichever of the two finds out first.
+                _trayIcon.SetStatus(_options.DisplayName, nameof(CompanionConnectionState.AuthenticationFailed));
+            }
+
+            AskForLogin(InvalidLoginMessage);
+        });
+
+    /// <summary>The balloon for a login the bot no longer accepts, while starting quietly.</summary>
+    private string InvalidLoginMessage =>
+        $"Your login is no longer valid. Right-click the {_options.DisplayName} tray icon to log in again.";
+}

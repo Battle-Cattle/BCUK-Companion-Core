@@ -398,9 +398,14 @@ public sealed class TrayAppControllerTests : IDisposable
             controller.ShowSettingsWindow();
 
             // While the bot is asked to revoke the old token, a new login is saved (e.g. from the Login window).
-            bot.Respond = _ =>
+            bot.Respond = request =>
             {
-                new DpapiFileTokenStore(AppPaths.TokenFile).Save("new-token");
+                // Only the revoke: opening Settings also asks what the login can do.
+                if (request.RequestUri?.AbsolutePath == "/api/companion/token/revoke")
+                {
+                    new DpapiFileTokenStore(AppPaths.TokenFile).Save("new-token");
+                }
+
                 return RouteHttpHandler.Json("{}");
             };
             WpfTest.Click(controller.SettingsWindow!.LogOutButton);
@@ -669,6 +674,96 @@ public sealed class TrayAppControllerTests : IDisposable
             Assert.NotSame(oldClient, controller.Client);
             Assert.True(controller.Client.IsLoggedIn);
             Assert.Equal("Server updated. You're still logged in to this server.", login.ServerStatusText.Text);
+        });
+    }
+
+    private const string EventsOnlyKey =
+        """{"ok":true,"permissions":["companion.events"],"expiresAt":"2027-01-01T00:00:00Z","servers":[]}""";
+
+    private CompanionTrayAppOptions WithoutEvents() => new()
+    {
+        DataFolderName = folder.Name,
+        DisplayName = "Test Companion",
+        Permissions = [ApiPermissions.SfxPlay],
+    };
+
+    [SkippableFact]
+    public void AnAppWithoutEvents_NeverOpensTheStream_AndDoesntShowAsDisconnected()
+    {
+        WindowsOnly.Skip();
+        SaveToken("token");
+        bot.Respond = _ => RouteHttpHandler.Json(
+            """{"ok":true,"permissions":["sfx.play"],"expiresAt":"2027-01-01T00:00:00Z","servers":[]}""");
+        WpfTest.Run(async () =>
+        {
+            using var controller = Controller(WithoutEvents());
+            controller.Start();
+            controller.ShowSettingsWindow();
+
+            await WpfTest.WaitUntil(() => controller.SettingsWindow!.AccessText.Text.Contains("This login can:"));
+            Assert.Equal("Test Companion — Logged in", controller.TrayIcon.NotifyIcon.Text);
+            Assert.Equal("Status: logged in", controller.SettingsWindow!.ConnectionStatusText.Text);
+            Assert.Equal(System.Windows.Visibility.Collapsed, controller.SettingsWindow.LoginAgainButton.Visibility);
+            Assert.DoesNotContain("/api/companion/events", bot.Paths);
+        });
+    }
+
+    [SkippableFact]
+    public void ALoginWithoutAWantedPermission_AsksForANewOne()
+    {
+        WindowsOnly.Skip();
+        SaveToken("token");
+        bot.Respond = request => request.RequestUri?.AbsolutePath == "/api/key"
+            ? RouteHttpHandler.Json(EventsOnlyKey)
+            : RouteHttpHandler.Json("{}", HttpStatusCode.ServiceUnavailable);
+        WpfTest.Run(async () =>
+        {
+            using var controller = Controller(WithoutEvents());
+            controller.Start();
+
+            await WpfTest.WaitUntil(() => Balloon(controller).Contains("Log in again to allow this: List and play sound effects"));
+            controller.ShowSettingsWindow();
+            Assert.Equal(System.Windows.Visibility.Visible, controller.SettingsWindow!.LoginAgainButton.Visibility);
+
+            WpfTest.Click(controller.SettingsWindow.LoginAgainButton);
+            Assert.NotNull(controller.LoginWindow);
+        });
+    }
+
+    [SkippableFact]
+    public void AnAppWithoutEvents_AsksForALoginWhenTheKeyIsRejected()
+    {
+        WindowsOnly.Skip();
+        SaveToken("token");
+        bot.Respond = _ => RouteHttpHandler.Json("""{"ok":false,"error":"key_expired"}""", HttpStatusCode.Unauthorized);
+        WpfTest.Run(async () =>
+        {
+            using var controller = Controller(WithoutEvents());
+            controller.Start();
+
+            await WpfTest.WaitUntil(() => controller.LoginWindow is not null);
+            Assert.False(controller.Client.IsLoggedIn);
+            Assert.Equal("Test Companion — Not logged in", controller.TrayIcon.NotifyIcon.Text);
+            Assert.Equal("Login…", MenuItems(controller)[0].Text);
+        });
+    }
+
+    [SkippableFact]
+    public void AStreamRefusedForItsPermission_SaysToLogInAgain()
+    {
+        WindowsOnly.Skip();
+        SaveToken("token");
+        bot.Respond = request => request.RequestUri?.AbsolutePath == "/api/companion/events"
+            ? RouteHttpHandler.Json("""{"ok":false,"error":"missing_permission"}""", HttpStatusCode.Forbidden)
+            : RouteHttpHandler.Json("{}", HttpStatusCode.ServiceUnavailable);
+        WpfTest.Run(async () =>
+        {
+            using var controller = Controller();
+            controller.Start();
+
+            await WpfTest.WaitUntil(() => Balloon(controller).Contains("Log in again to allow this: Receive events"));
+            Assert.Equal("Test Companion — Log in again to receive events", controller.TrayIcon.NotifyIcon.Text);
+            Assert.True(controller.Client.IsLoggedIn);
         });
     }
 }

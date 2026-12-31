@@ -5,7 +5,7 @@ namespace BCUKCompanion.Core;
 /// invalid redirect_uri/state, etc.) — see the error reference table in
 /// companionappsetupguide.md.
 /// </summary>
-public sealed class CompanionAuthException : Exception
+public class CompanionAuthException : Exception
 {
     /// <summary>The HTTP status the bot answered with, or null if the failure wasn't an HTTP status.</summary>
     public int? StatusCode { get; }

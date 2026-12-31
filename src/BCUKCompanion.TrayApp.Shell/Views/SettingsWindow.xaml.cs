@@ -10,16 +10,22 @@ public partial class SettingsWindow : Window
 {
     private CompanionClient _companionClient;
     private readonly AppSettings _settings;
+    private readonly bool _receivesEvents;
 
     /// <summary>Raised after the user logs out from this window.</summary>
     public event EventHandler? LoggedOut;
 
+    /// <summary>Raised when the user asks to log in again, to allow more.</summary>
+    public event EventHandler? LoginAgainRequested;
+
     /// <summary>Creates the window.</summary>
     /// <param name="companionClient">The client to log out with.</param>
     /// <param name="settings">The settings to show and update.</param>
-    /// <param name="isConnected">Whether the event stream is connected right now.</param>
-    public SettingsWindow(CompanionClient companionClient, AppSettings settings, bool isConnected)
+    /// <param name="isConnected">Whether the event stream is connected right now, or, for an app without one, whether it's logged in.</param>
+    /// <param name="receivesEvents">Whether the app uses the event stream.</param>
+    public SettingsWindow(CompanionClient companionClient, AppSettings settings, bool isConnected, bool receivesEvents = true)
     {
+        _receivesEvents = receivesEvents;
         _companionClient = companionClient;
         _settings = settings;
         InitializeComponent();
@@ -30,11 +36,26 @@ public partial class SettingsWindow : Window
     }
 
     /// <summary>Shows the live connection state while the window is open.</summary>
-    /// <param name="isConnected">Whether the event stream is connected right now.</param>
+    /// <param name="isConnected">Whether the event stream is connected right now, or, for an app without one, whether it's logged in.</param>
     internal void UpdateConnectionStatus(bool isConnected)
     {
-        ConnectionStatusText.Text = isConnected ? "Status: connected" : "Status: not connected";
+        string state = _receivesEvents ? "connected" : "logged in";
+        ConnectionStatusText.Text = isConnected ? $"Status: {state}" : $"Status: not {state}";
     }
+
+    /// <summary>Shows what the current login can do.</summary>
+    /// <param name="summary">The text to show; empty to show nothing.</param>
+    /// <param name="offerLogin">Whether a new login would allow something the app wants.</param>
+    internal void ShowAccess(string summary, bool offerLogin)
+    {
+        AccessText.Text = summary;
+        LoginAgainButton.Visibility = offerLogin ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>Asks for the Login window, to log in again.</summary>
+    /// <param name="sender">The "Log in again to allow this" button (unused).</param>
+    /// <param name="e">Click event data (unused).</param>
+    private void LoginAgainButton_Click(object sender, RoutedEventArgs e) => LoginAgainRequested?.Invoke(this, EventArgs.Empty);
 
     /// <summary>Reflects a bot host changed elsewhere (the Login window's own server field) while this window is open.</summary>
     /// <param name="botHost">The new server URL to show.</param>

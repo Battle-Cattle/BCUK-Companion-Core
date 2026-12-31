@@ -1,6 +1,7 @@
 using System.Net.Http;
 using System.Windows.Threading;
 using BCUKCompanion.Core;
+using BCUKCompanion.Core.Auth;
 using BCUKCompanion.Core.Events;
 using BCUKCompanion.Core.Models;
 using BCUKCompanion.Core.Tokens;
@@ -29,7 +30,7 @@ internal sealed record TrayAppEnvironment(
 /// <see cref="CompanionTrayApplication"/> (only one WPF application can exist per process) so
 /// tests can run it on a dispatcher of their own.
 /// </summary>
-internal sealed class TrayAppController : IDisposable
+internal sealed partial class TrayAppController : IDisposable
 {
     private readonly CompanionTrayAppOptions _options;
     private readonly TrayAppEnvironment _environment;
@@ -60,6 +61,7 @@ internal sealed class TrayAppController : IDisposable
         _options = options;
         _environment = environment;
         _loopRestarter = new ListenLoopRestarter(environment.Clock ?? TimeProvider.System);
+        _access = new LoginAccess(options.Permissions);
     }
 
     /// <summary>The tray icon; read it only after <see cref="Start"/> has returned true.</summary>
@@ -130,7 +132,7 @@ internal sealed class TrayAppController : IDisposable
 
         if (_companionClient.IsLoggedIn)
         {
-            _companionClient.StartListening();
+            StartSession();
         }
         else
         {
@@ -226,8 +228,9 @@ internal sealed class TrayAppController : IDisposable
         _loginWindow = new LoginWindow(_companionClient, _settings.BotHost) { Title = $"{_options.DisplayName} — Login" };
         _loginWindow.LoginSucceeded += (_, _) =>
         {
+            _access.Clear();
             _trayIcon.SetLoggedIn(true);
-            _companionClient.StartListening();
+            StartSession();
         };
         _loginWindow.ServerHostChanged += OnLoginServerHostChanged;
         _loginWindow.Closed += (_, _) => _loginWindow = null;
@@ -244,21 +247,28 @@ internal sealed class TrayAppController : IDisposable
             return;
         }
 
-        _settingsWindow = new SettingsWindow(_companionClient, _settings, _isConnected) { Title = $"{_options.DisplayName} — Settings" };
+        _settingsWindow = new SettingsWindow(_companionClient, _settings, _isConnected, _access.ReceivesEvents)
+        {
+            Title = $"{_options.DisplayName} — Settings",
+        };
+        _settingsWindow.LoginAgainRequested += (_, _) => ShowLoginWindow();
         _settingsWindow.LoggedOut += (_, _) =>
         {
             _trayIcon.SetLoggedIn(_companionClient.IsLoggedIn);
             // Not if a login saved meanwhile (e.g. from the open Login window) has already connected.
             if (!_companionClient.IsLoggedIn)
             {
+                _access.Clear();
                 ResetConnectionStatus();
             }
 
             ShowLoginWindow();
         };
         _settingsWindow.Closed += (_, _) => _settingsWindow = null;
+        ShowAccess();
         _settingsWindow.Show();
         _settingsWindow.Activate();
+        _ = RefreshAccessAsync();
     }
 
     /// <summary>
@@ -317,6 +327,11 @@ internal sealed class TrayAppController : IDisposable
                 oldClient, oldServerRevoke, text => _trayIcon.ShowBalloon(_options.DisplayName, text));
         }
 
+        if (!sameServer)
+        {
+            _access.Clear();
+        }
+
         _botHost = change.NewHost;
         _companionClient = CreateCompanionClient(_botHost);
         _loginWindow?.UpdateCompanionClient(_companionClient, newBotHost);
@@ -326,7 +341,7 @@ internal sealed class TrayAppController : IDisposable
 
         if (keepListening)
         {
-            _companionClient.StartListening();
+            StartSession();
         }
     }
 
@@ -334,7 +349,8 @@ internal sealed class TrayAppController : IDisposable
     private void ResetConnectionStatus()
     {
         _isConnected = false;
-        _trayIcon.SetStatus(_options.DisplayName, CompanionConnectionState.Disconnected.ToString());
+        string status = _access.ReceivesEvents ? CompanionConnectionState.Disconnected.ToString() : "Not logged in";
+        _trayIcon.SetStatus(_options.DisplayName, status);
         _trayIcon.SetConnected(false);
         _settingsWindow?.UpdateConnectionStatus(false);
     }
@@ -349,6 +365,7 @@ internal sealed class TrayAppController : IDisposable
         client.Events.ConnectionStateChanged -= OnConnectionStateChanged;
         client.ListenLoopFaulted -= OnListenLoopFaulted;
         client.Events.SubscriberFailed -= OnSubscriberFailed;
+        client.LoginRejected -= OnLoginRejected;
     }
 
     /// <summary>
@@ -360,13 +377,17 @@ internal sealed class TrayAppController : IDisposable
     private CompanionClient CreateCompanionClient(Uri botHost)
     {
         var httpClient = _environment.HttpHandler is { } handler ? new HttpClient(handler, disposeHandler: false) : null;
-        var client = new CompanionClient(botHost, new DpapiFileTokenStore(AppPaths.TokenFile), httpClient);
+        var client = new CompanionClient(botHost, new DpapiFileTokenStore(AppPaths.TokenFile), httpClient)
+        {
+            LoginRequest = new CompanionLoginRequest(_options.DisplayName, Environment.MachineName, _access.Wanted),
+        };
         client.Events.RedemptionReceived += OnRedemptionReceived;
         client.Events.ActivityReceived += OnActivityReceived;
         client.Events.AdvancedCommandReceived += OnAdvancedCommandReceived;
         client.Events.ConnectionStateChanged += OnConnectionStateChanged;
         client.ListenLoopFaulted += OnListenLoopFaulted;
         client.Events.SubscriberFailed += OnSubscriberFailed;
+        client.LoginRejected += OnLoginRejected;
 
         // The connect-time catch-up returns recent activity whether or not a previous run already
         // showed it, so seed the stream with the last id this app showed for this bot host. With
@@ -438,7 +459,8 @@ internal sealed class TrayAppController : IDisposable
             }
 
             _isConnected = state == CompanionConnectionState.Connected;
-            _trayIcon.SetStatus(_options.DisplayName, state.ToString());
+            string status = state == CompanionConnectionState.PermissionMissing ? "Log in again to receive events" : state.ToString();
+            _trayIcon.SetStatus(_options.DisplayName, status);
             _trayIcon.SetConnected(_isConnected);
             _isStartingQuietly &= !_isConnected;
             _settingsWindow?.UpdateConnectionStatus(_isConnected);
@@ -446,6 +468,10 @@ internal sealed class TrayAppController : IDisposable
             if (state == CompanionConnectionState.AuthenticationFailed)
             {
                 OnAuthenticationFailed();
+            }
+            else if (state == CompanionConnectionState.PermissionMissing)
+            {
+                Announce(_access.TakeAnnouncement(ApiPermissions.CompanionEvents));
             }
         });
     }
@@ -469,6 +495,7 @@ internal sealed class TrayAppController : IDisposable
 
         if (LoginCleanup.DiscardRejectedLogin(_companionClient, ReportFailure))
         {
+            _access.Clear();
             _trayIcon.SetLoggedIn(_companionClient.IsLoggedIn);
 
             // The failure has its own balloon, which another must not replace. The tray item may say
@@ -479,7 +506,7 @@ internal sealed class TrayAppController : IDisposable
                 return;
             }
 
-            AskForLogin($"Your login is no longer valid. Right-click the {_options.DisplayName} tray icon to log in again.");
+            AskForLogin(InvalidLoginMessage);
         }
     }
 

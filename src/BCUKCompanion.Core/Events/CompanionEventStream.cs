@@ -114,11 +114,12 @@ public sealed class CompanionEventStream
 
     /// <summary>
     /// Runs the connect/read/reconnect loop until <paramref name="cancellationToken"/>
-    /// is canceled or the server reports the token is invalid/revoked (401).
+    /// is canceled, the server reports the token is invalid/revoked (401), or says it may not
+    /// receive events (403 <c>missing_permission</c>).
     /// </summary>
     /// <param name="token">The companion bearer token to connect with.</param>
     /// <param name="cancellationToken">Stops the loop, closing any open connection.</param>
-    /// <returns>A task that completes when the loop is canceled or the token is rejected.</returns>
+    /// <returns>A task that completes when the loop is canceled or the token is rejected or lacks the permission.</returns>
     public async Task RunAsync(string token, CancellationToken cancellationToken = default)
     {
         int attempt = 0;
@@ -153,10 +154,10 @@ public sealed class CompanionEventStream
         }
     }
 
-    /// <summary>Connects once. ShouldStop is true if the caller should stop retrying (auth failure).</summary>
+    /// <summary>Connects once. ShouldStop is true if the caller should stop retrying (auth or permission failure).</summary>
     /// <param name="token">The companion bearer token to connect with.</param>
     /// <param name="cancellationToken">The caller's cancellation; a cancel also ends the connection.</param>
-    /// <returns>A task whose result says whether to stop retrying (a 401) and whether the stream stayed connected for at least <see cref="StableConnectionTime"/> before it ended, which resets the backoff.</returns>
+    /// <returns>A task whose result says whether to stop retrying (a 401, or a missing permission) and whether the stream stayed connected for at least <see cref="StableConnectionTime"/> before it ended, which resets the backoff.</returns>
     private async Task<(bool ShouldStop, bool StayedConnected)> ConnectOnceAsync(string token, CancellationToken cancellationToken)
     {
         var requestUri = new Uri(_botHost, "/api/companion/events");
@@ -195,6 +196,12 @@ public sealed class CompanionEventStream
             if (response.StatusCode == HttpStatusCode.Unauthorized)
             {
                 Raise(ConnectionStateChanged, CompanionConnectionState.AuthenticationFailed);
+                return (ShouldStop: true, StayedConnected: false);
+            }
+
+            if (response.StatusCode == HttpStatusCode.Forbidden && await IsMissingPermissionAsync(response, linkedCts.Token).ConfigureAwait(false))
+            {
+                Raise(ConnectionStateChanged, CompanionConnectionState.PermissionMissing);
                 return (ShouldStop: true, StayedConnected: false);
             }
 
@@ -249,6 +256,23 @@ public sealed class CompanionEventStream
             }
 
             return (ShouldStop: false, StayedConnected: TimeProvider.GetElapsedTime(connectedAt) >= StableConnectionTime);
+        }
+    }
+
+    /// <summary>Whether a refused connection says the token lacks the permission, which retrying can't change.</summary>
+    /// <param name="response">The 403 response.</param>
+    /// <param name="cancellationToken">Cancels reading the body.</param>
+    /// <returns>A task whose result is true for <c>missing_permission</c>; false for any other body, or one that can't be read.</returns>
+    private static async Task<bool> IsMissingPermissionAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        try
+        {
+            string body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            return JsonHelpers.TryGetString(body, "error") == Api.ApiErrors.MissingPermission;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or OperationCanceledException)
+        {
+            return false;
         }
     }
 

@@ -48,8 +48,8 @@ this repo.
 
    ```xml
    <ItemGroup>
-     <PackageReference Include="BCUKCompanion.Core" Version="0.25.0" />
-     <PackageReference Include="BCUKCompanion.TrayApp.Shell" Version="0.23.0" />
+     <PackageReference Include="BCUKCompanion.Core" Version="0.27.0" />
+     <PackageReference Include="BCUKCompanion.TrayApp.Shell" Version="0.25.0" />
    </ItemGroup>
    ```
 
@@ -159,6 +159,26 @@ CompanionTrayApplication.Run(new CompanionTrayAppOptions
   instead of opening the Login window.
 - `DisplayName` is the app's name in the tray tooltip, window titles and
   the shell's own balloons and messages (default `"BCUK Companion"`).
+
+### Asking the bot to do things
+
+`CompanionClient` can play sound effects, join and leave voice, trigger, enable
+and disable advanced commands, start a raffle, play shared videos
+(`PlaySfxAsync`, `JoinVoiceAsync`, `TriggerCommandAsync` and so on) and ask
+what its login may do (`GetApiKeyAsync`). Each needs a permission, which the
+app asks for at login:
+
+```csharp
+Permissions = [ApiPermissions.CompanionEvents, ApiPermissions.SfxPlay],
+```
+
+The default is `companion.events` only. The login sends `DisplayName`, the
+computer's name and these permissions, and the user can untick any of them.
+Someone logged in with less is asked to log in again, and Settings shows what
+the login can do. An app that leaves out `companion.events` never opens the
+event stream. A missing permission (`CompanionPermissionException`) or an
+unapproved server (`CompanionServerApprovalException`) leaves the user logged
+in; only an expired or revoked key logs them out.
 
 ### Loops
 

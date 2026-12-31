@@ -5,7 +5,7 @@ namespace BCUKCompanion.Core;
 /// <see cref="CompanionAuthException"/>) fails, e.g. GET /api/companion/rewards
 /// returning a non-success status or an unparseable body.
 /// </summary>
-public sealed class CompanionApiException : Exception
+public class CompanionApiException : Exception
 {
     /// <summary>The HTTP status the bot answered with, or null if the failure wasn't an HTTP status.</summary>
     public int? StatusCode { get; }

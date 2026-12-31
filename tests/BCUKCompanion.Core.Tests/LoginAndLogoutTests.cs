@@ -129,4 +129,110 @@ public sealed class LoginAndLogoutTests
         Assert.NotNull(client.Events);
         client.Dispose();
     }
+
+    /// <summary>Issues <c>issued</c> at the token exchange and records which tokens are revoked.</summary>
+    private sealed class BotHandler : HttpMessageHandler
+    {
+        public List<string> Revoked { get; } = [];
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (request.RequestUri?.AbsolutePath == "/api/companion/token/revoke")
+            {
+                Revoked.Add(request.Headers.Authorization?.Parameter ?? string.Empty);
+            }
+
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"token":"issued"}""") });
+        }
+    }
+
+    [Theory]
+    [InlineData("old", new[] { "old" })]
+    [InlineData("issued", new string[0])]
+    [InlineData(null, new string[0])]
+    public async Task LoginWithBrowserAsync_RevokesTheLoginItReplaces(string? saved, string[] revoked)
+    {
+        var store = new FakeTokenStore();
+        if (saved is not null)
+        {
+            store.Save(saved);
+        }
+
+        var bot = new BotHandler();
+        using var client = new CompanionClient(BotHost, store, new HttpClient(bot));
+        using var browser = new FakeBrowser();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+
+        await client.LoginWithBrowserAsync(browser.Open, timeout.Token);
+        await client.ReplacedLoginRevoke;
+
+        Assert.Equal("issued", store.Load());
+        Assert.Equal(revoked, bot.Revoked);
+    }
+
+    [Fact]
+    public async Task LoginWithBrowserAsync_Canceled_KeepsTheOldLogin()
+    {
+        var store = new FakeTokenStore();
+        store.Save("old");
+        var bot = new BotHandler();
+        using var client = new CompanionClient(BotHost, store, new HttpClient(bot));
+        using var cancel = new CancellationTokenSource();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => client.LoginWithBrowserAsync(
+            _ =>
+            {
+                cancel.Cancel();
+                return Task.CompletedTask;
+            },
+            cancel.Token));
+
+        Assert.Equal("old", store.Load());
+        Assert.Empty(bot.Revoked);
+    }
+
+    [Fact]
+    public async Task LoginWithBrowserAsync_SendsTheAppDeviceAndPermissions()
+    {
+        using var client = new CompanionClient(BotHost, new FakeTokenStore(), new HttpClient(new BotHandler()))
+        {
+            LoginRequest = new("My App", "DESK & CO", [ApiPermissions.CompanionEvents, ApiPermissions.SfxPlay]),
+        };
+        using var cancel = new CancellationTokenSource();
+        Uri? opened = null;
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => client.LoginWithBrowserAsync(
+            url =>
+            {
+                opened = url;
+                cancel.Cancel();
+                return Task.CompletedTask;
+            },
+            cancel.Token));
+
+        var query = System.Web.HttpUtility.ParseQueryString(opened!.Query);
+        Assert.Equal("My App", query["app_name"]);
+        Assert.Equal("DESK & CO", query["device_name"]);
+        Assert.Equal("companion.events sfx.play", query["permissions"]);
+    }
+
+    [Fact]
+    public void BuildLoginUrl_WithoutARequest_SendsNoAppDetails()
+    {
+        var client = new LoopbackOAuthClient(new HttpClient(), BotHost);
+
+        var url = client.BuildLoginUrl(new Uri("http://127.0.0.1:1/callback"), "state", "challenge");
+
+        Assert.DoesNotContain("app_name", url.Query);
+        Assert.DoesNotContain("permissions", url.Query);
+    }
+
+    [Fact]
+    public void ExchangeFailure_ExplainsTheKeyLimit()
+    {
+        var ex = LoopbackOAuthClient.ExchangeFailure("""{"ok":false,"error":"key_limit"}""", 409);
+
+        Assert.Contains("too many API keys", ex.Message);
+        Assert.Equal(409, ex.StatusCode);
+    }
 }

@@ -81,10 +81,14 @@ Requirements enforced server-side (`companionAuth.ts`):
   `http://localhost:<any-port>` — anything else is rejected with a 400. This
   is a hard security requirement; non-loopback redirects are never accepted.
 - `state` is required (any non-empty string) and is echoed back verbatim.
-- `code_challenge` + `code_challenge_method=S256` are optional but
-  recommended (Core's `LoopbackOAuthClient` always sends them). When sent, the
-  code from Step 4 only exchanges with the matching `code_verifier`, so another
-  local process that sees the code can't use it. Only `S256` is accepted.
+- `code_challenge` + `code_challenge_method=S256` are required. The code from
+  Step 4 only exchanges with the matching `code_verifier`, so another local
+  process that sees the code can't use it. Only `S256` is accepted.
+- `app_name`, `device_name` and `permissions` are optional. `permissions` is a
+  space- or comma-separated list of `sfx.play`, `voice.control`,
+  `commands.trigger`, `commands.manage`, `raffle.start`, `videos.play` and
+  `companion.events`; sending none asks for `companion.events` only. The user
+  sees the names and the permissions on a consent page and can untick any.
 
 The server stashes `redirect_uri` + `state` on the user's browser session
 (10-minute TTL) and redirects into the bot's normal Discord OAuth login.
@@ -120,8 +124,9 @@ Content-Type: application/json
 { "code": "<one-time-code>", "code_verifier": "<verifier from Step 1>" }
 ```
 
-`code_verifier` is required when Step 2 sent a `code_challenge`, and ignored
-otherwise.
+`code_verifier` is always required. The exchange answers `409`
+`{ "ok": false, "error": "key_limit" }` when the user has too many keys; the code
+stays usable.
 
 Response:
 ```json
@@ -223,6 +228,30 @@ All take the same `Authorization: Bearer <token>` header and answer with an
 | `POST /api/companion/commands/progress` | Body `{"eventId":"<id>"}`. Sent while the app is still running an `advanced_command` event's actions (the Shell sends one a minute): restarts the 3-minute acknowledgement timeout, so long actions (e.g. Delay actions) aren't refunded mid-run. Responds `{ "ok": true, "extended": false }` once the bot is no longer waiting for the event, or after it has been held for 2 hours in all; `404` as for `/ack` (including from a bot that predates progress pings). The Shell stops pinging on either |
 | `POST /api/companion/rewards/progress` | Same body and responses as `/commands/progress`, for a `channel_points_redemption` event sent with `ackRequired: true` |
 
+## Bot actions
+
+The same bearer token can ask the bot to do things, if it holds the permission.
+Core's `CompanionClient` has a method for each.
+
+| Endpoint | Permission | Body and response |
+|---|---|---|
+| `GET /api/key` | any valid key | `{ name, permissions, expiresAt, owner: { displayName }, servers: [{ guildId, name, status, regenerateRequired }] }` |
+| `GET /api/streamdeck/sfx` | `sfx.play` | `{ triggers: [{ triggerCommand, categoryName, description }] }` |
+| `POST /api/streamdeck/sfx` | `sfx.play` | `{ command }` → `{ file }` |
+| `GET /api/streamdeck/voice/channels` | `voice.control` | `{ guilds: [{ guildId, guildName, channels: [{ id, name }] }] }` |
+| `POST /api/streamdeck/voice/join` | `voice.control` | `{ channelId }` |
+| `POST /api/streamdeck/voice/leave` | `voice.control` | `{ guildId }`, or `{}` for wherever the user is |
+| `GET /api/streamdeck/advanced-commands` | `commands.trigger` or `commands.manage` | `{ commands: [{ id, name, trigger, pointCost, isEnabled }] }` |
+| `POST /api/streamdeck/advanced-commands/trigger` | `commands.trigger` | `{ commandId }` |
+| `POST /api/streamdeck/advanced-commands/enabled` | `commands.manage` | `{ commandId, enabled }` → `{ isEnabled }`; leave `enabled` out to toggle |
+| `POST /api/streamdeck/raffle` | `raffle.start` | `{ amount }` |
+| `GET /api/streamdeck/shared-videos` | `videos.play` | `{ videos: [{ id, name, ready, connected }] }` |
+| `POST /api/streamdeck/shared-videos/trigger` | `videos.play` | `{ videoId }` → `{ triggered, reached, reason }` |
+
+Refusals: `401` `key_expired` (unused for too long) or `Unauthorized` (revoked)
+mean logging in again. `403` `missing_permission` (with `permission`) and `403`
+`Key not approved for this guild` / `for any guild` don't end the login.
+
 ## Error reference
 
 | Status | When | App should... |
@@ -230,6 +259,7 @@ All take the same `Authorization: Bearer <token>` header and answer with an
 | 400 (`/companion/login`) | Missing/invalid `redirect_uri` or `state` | Fix the request — this is a client bug, not a runtime condition |
 | 400 (`/api/companion/oauth/token`) | Code missing, expired (>60s), or already used | Restart the login flow from Step 2 |
 | 401 (`/api/companion/events`) | Token missing, revoked, or never issued | Prompt the user to re-authenticate / re-issue a token |
+| 403 `missing_permission` (`/api/companion/events`) | The token lacks `companion.events` | Stop retrying and ask the user to log in again |
 | 429 (`/api/companion/events`) | Too many concurrent connections for this token | Close other connections, or back off and retry |
 | 500 | Server-side DB error | Retry with backoff |
 

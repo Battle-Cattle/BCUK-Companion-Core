@@ -24,6 +24,14 @@ public sealed class CompanionTrayAppOptions
     public string DisplayName { get; init; } = "BCUK Companion";
 
     /// <summary>
+    /// What the app asks to be allowed to do when the user logs in (see <see cref="ApiPermissions"/>);
+    /// the user can untick any on the bot's consent page. The default is events only. Without
+    /// <see cref="ApiPermissions.CompanionEvents"/> the shell never opens the event stream. Someone
+    /// already logged in with less is asked to log in again.
+    /// </summary>
+    public IReadOnlyList<string> Permissions { get; init; } = [ApiPermissions.CompanionEvents];
+
+    /// <summary>
     /// The app's tray icon, shown with a red dot while it isn't connected to the bot. The shell
     /// takes its own copy. Null (the default) uses the generic Windows application icon.
     /// </summary>
