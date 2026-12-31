@@ -167,6 +167,17 @@ public sealed class CompanionEventStreamConnectionTests
     }
 
     [Fact]
+    public async Task AForbiddenWhoseBodyCantBeRead_IsRetried()
+    {
+        var states = await RunOnceAsync(Stream(new DelegateHandler(() => new HttpResponseMessage(HttpStatusCode.Forbidden)
+        {
+            Content = new StreamContent(new FailingStream(new IOException("dropped"))),
+        })));
+
+        Assert.Equal([CompanionConnectionState.Connecting, CompanionConnectionState.Disconnected], states);
+    }
+
+    [Fact]
     public async Task RateLimiting_IsReportedAndRetried()
     {
         var states = await RunOnceAsync(Stream(new DelegateHandler(() => Status((HttpStatusCode)429))));

@@ -766,4 +766,23 @@ public sealed class TrayAppControllerTests : IDisposable
             Assert.True(controller.Client.IsLoggedIn);
         });
     }
+
+    [SkippableFact]
+    public void AStreamRejection_AsksForALogin_WhenTheLoginCheckCantAnswer()
+    {
+        WindowsOnly.Skip();
+        SaveToken("token");
+        bot.Respond = request => request.RequestUri?.AbsolutePath == "/api/companion/events"
+            ? RouteHttpHandler.Json("{}", HttpStatusCode.Unauthorized)
+            : RouteHttpHandler.Json("{}", HttpStatusCode.ServiceUnavailable);
+        WpfTest.Run(async () =>
+        {
+            using var controller = Controller();
+            controller.Start(["--minimized"]);
+
+            await WpfTest.WaitUntil(() => Balloon(controller).Contains("no longer valid"));
+            Assert.False(controller.Client.IsLoggedIn);
+            Assert.Null(controller.LoginWindow);
+        });
+    }
 }

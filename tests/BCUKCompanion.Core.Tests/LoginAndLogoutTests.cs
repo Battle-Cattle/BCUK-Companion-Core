@@ -170,6 +170,35 @@ public sealed class LoginAndLogoutTests
         Assert.Equal(revoked, bot.Revoked);
     }
 
+    /// <summary>A token file that can be written but not read.</summary>
+    private sealed class UnreadableTokenStore : BCUKCompanion.Core.Tokens.ITokenStore
+    {
+        public string? Saved { get; private set; }
+
+        public string? Load() => throw new IOException("locked");
+
+        public void Save(string token) => Saved = token;
+
+        public void Clear()
+        {
+        }
+    }
+
+    [Fact]
+    public async Task LoginWithBrowserAsync_SavesTheNewLogin_WhenTheOldOneCantBeRead()
+    {
+        var store = new UnreadableTokenStore();
+        var bot = new BotHandler();
+        using var client = new CompanionClient(BotHost, store, new HttpClient(bot));
+        using var browser = new FakeBrowser();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+
+        await client.LoginWithBrowserAsync(browser.Open, timeout.Token);
+
+        Assert.Equal("issued", store.Saved);
+        Assert.Empty(bot.Revoked);
+    }
+
     [Fact]
     public async Task LoginWithBrowserAsync_Canceled_KeepsTheOldLogin()
     {
