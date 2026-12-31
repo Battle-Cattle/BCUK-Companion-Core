@@ -18,6 +18,7 @@ public sealed class EventActionEditDialog : Window
 {
     private readonly IReadOnlyList<EventActionEditor> editors;
     private readonly IEventActionContext validationContext;
+    private readonly EventActionTriggerKind? triggerKind;
     private readonly ComboBox categoryCombo = new() { Margin = new Thickness(0, 0, 0, 8) };
     private readonly TextBlock errorText = new() { Foreground = Brushes.Red, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) };
 
@@ -26,7 +27,19 @@ public sealed class EventActionEditDialog : Window
     /// <param name="existing">The action to edit, or null to add one.</param>
     public EventActionEditDialog(
         IReadOnlyList<EventActionEditor> editors, IEventActionContext validationContext, IEventAction? existing = null)
+        : this(editors, validationContext, existing, null)
     {
+    }
+
+    /// <param name="editors">The categories to offer, in display order.</param>
+    /// <param name="validationContext">Passed to <see cref="IEventAction.Validate"/> before accepting the action.</param>
+    /// <param name="existing">The action to edit, or null to add one.</param>
+    /// <param name="triggerKind">The kind of mapping the action is for, so one it can't run is refused; null if unknown.</param>
+    public EventActionEditDialog(
+        IReadOnlyList<EventActionEditor> editors, IEventActionContext validationContext, IEventAction? existing,
+        EventActionTriggerKind? triggerKind)
+    {
+        this.triggerKind = triggerKind;
         this.editors = editors;
         this.validationContext = validationContext;
 
@@ -92,7 +105,7 @@ public sealed class EventActionEditDialog : Window
             return;
         }
 
-        var errors = action.Validate(validationContext);
+        var errors = Check(action);
         if (errors.Count > 0)
         {
             errorText.Text = string.Join("\n", errors);
@@ -101,5 +114,19 @@ public sealed class EventActionEditDialog : Window
 
         Result = action;
         DialogResult = true;
+    }
+
+    /// <summary>Why the action can't be accepted.</summary>
+    /// <param name="action">The built action.</param>
+    /// <returns>The validation errors, plus why the mapping can't run it; empty when it's fine.</returns>
+    private List<string> Check(IEventAction action)
+    {
+        var errors = action.Validate(validationContext).ToList();
+        if (triggerKind is { } kind && action is ITriggerRestrictedAction restricted && restricted.GetTriggerError(kind) is { } error)
+        {
+            errors.Add(error);
+        }
+
+        return errors;
     }
 }

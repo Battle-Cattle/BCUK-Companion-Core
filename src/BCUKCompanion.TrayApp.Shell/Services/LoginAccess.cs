@@ -3,6 +3,7 @@ using System.IO;
 using System.Net.Http;
 using BCUKCompanion.Core;
 using BCUKCompanion.Core.Models;
+using BCUKCompanion.TrayApp.Actions;
 
 namespace BCUKCompanion.TrayApp.Services;
 
@@ -44,6 +45,24 @@ internal sealed class LoginAccess
 
     /// <summary>Whether a new login would help: something wanted is missing, or a server wants a newer key.</summary>
     public bool OffersLogin => Missing.Count > 0 || (Info?.Servers.Any(NeedsNewKey) ?? false);
+
+    /// <summary>Why this login can't use a bot action needing <paramref name="permission"/>.</summary>
+    /// <param name="permission">One of <see cref="ApiPermissions"/>.</param>
+    /// <returns>The reason, or null when nothing is known to stop it.</returns>
+    public BotUnavailability? Unavailable(string permission)
+    {
+        if (!Wanted.Contains(permission))
+        {
+            return new BotUnavailability($"This app doesn't ask for permission to: {ApiPermissions.Describe(permission)}.", false);
+        }
+
+        if (!_refused.Contains(permission) && (Info?.Permissions.Contains(permission) ?? true))
+        {
+            return null;
+        }
+
+        return new BotUnavailability($"This login isn't allowed to: {ApiPermissions.Describe(permission)}. Log in again to allow it.", true);
+    }
 
     /// <summary>Forgets what was known, for a login that has ended or been replaced.</summary>
     public void Clear()

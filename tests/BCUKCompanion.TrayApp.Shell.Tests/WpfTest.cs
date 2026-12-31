@@ -22,8 +22,20 @@ internal static class WpfTest
 {
     private static readonly TimeSpan TestTimeout = TimeSpan.FromSeconds(60);
 
+    // One WPF test at a time, across xunit's parallel collections: WPF's static state is process-wide, and
+    // two threads using it at once has hung every WPF test in CI.
+    private static readonly object OneAtATime = new();
+
     /// <summary>Runs <paramref name="test"/> on a fresh STA thread, pumping its dispatcher until the returned task ends.</summary>
     public static void Run(Func<Task> test)
+    {
+        lock (OneAtATime)
+        {
+            RunOnStaThread(test);
+        }
+    }
+
+    private static void RunOnStaThread(Func<Task> test)
     {
         Exception? failure = null;
         var thread = new Thread(() =>

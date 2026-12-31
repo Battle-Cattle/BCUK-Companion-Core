@@ -25,7 +25,7 @@ public sealed class EventActionDispatcher(
     private const string CommandNameMetadataKey = "commandName";
 
     /// <summary>
-    /// Runs the actions mapped to a redemption or an advanced command (see <see cref="Prepare"/>).
+    /// Runs the actions mapped to a redemption or an advanced command (see <see cref="Prepare(BotEventArgs)"/>).
     /// The event itself is available to the actions as <c>context.GetService&lt;BotEventArgs&gt;()</c>.
     /// </summary>
     /// <param name="botEvent">The event received from the bot.</param>
@@ -44,7 +44,16 @@ public sealed class EventActionDispatcher(
     /// </summary>
     /// <param name="botEvent">The event received from the bot.</param>
     /// <returns>The resolved actions and the devices they use, or null if the event isn't one mappings apply to.</returns>
-    public PreparedEventDispatch? Prepare(BotEventArgs botEvent)
+    public PreparedEventDispatch? Prepare(BotEventArgs botEvent) => Prepare(botEvent, null);
+
+    /// <summary>
+    /// Like <see cref="Prepare(BotEventArgs)"/>, also offering the actions the services of
+    /// <paramref name="fallback"/> that the app's own context doesn't provide.
+    /// </summary>
+    /// <param name="botEvent">The event received from the bot.</param>
+    /// <param name="fallback">Consulted after the app's context; null for none.</param>
+    /// <returns>The resolved actions and the devices they use, or null if the event isn't one mappings apply to.</returns>
+    public PreparedEventDispatch? Prepare(BotEventArgs botEvent, IEventActionContext? fallback)
     {
         var (kind, key) = botEvent.EventName switch
         {
@@ -58,7 +67,7 @@ public sealed class EventActionDispatcher(
         }
 
         string? rewardId = kind == EventActionTriggerKind.Reward ? botEvent.Metadata.GetValueOrDefault(RewardIdMetadataKey) : null;
-        return Bind(name, Match(name, kind, rewardId), botEvent);
+        return Bind(name, kind, Match(name, kind, rewardId), botEvent, fallback);
     }
 
     /// <summary>Runs the actions mapped to a reward title (e.g. a settings window's Test button).</summary>
@@ -76,7 +85,7 @@ public sealed class EventActionDispatcher(
     /// <returns>A task whose result holds one result per action run, in order; empty when nothing matches.</returns>
     public Task<EventDispatchResult> DispatchAsync(
         string name, EventActionTriggerKind kind, BotEventArgs? botEvent = null, CancellationToken cancellationToken = default)
-        => Bind(name, Match(name, kind, null), botEvent).RunAsync(cancellationToken);
+        => Bind(name, kind, Match(name, kind, null), botEvent, null).RunAsync(cancellationToken);
 
     /// <summary>Runs one mapping's actions, whatever else is mapped to the same name (e.g. a Test button on that mapping).</summary>
     /// <param name="mapping">The mapping whose actions to run.</param>
@@ -92,10 +101,10 @@ public sealed class EventActionDispatcher(
     /// <param name="mapping">The mapping whose actions to run.</param>
     /// <returns>The mapping's actions and the devices they use.</returns>
     public PreparedEventDispatch PrepareMapping(EventActionMapping mapping)
-        => Bind(mapping.RewardTitle, [mapping.Actions], null);
+        => Bind(mapping.RewardTitle, mapping.TriggerKind, [mapping.Actions], null, null);
 
     /// <summary>
-    /// The mappings an event selects (see <see cref="Prepare"/>): those holding
+    /// The mappings an event selects (see <see cref="Prepare(BotEventArgs)"/>): those holding
     /// <paramref name="rewardId"/> plus same-name ones with no id, or, when none holds it, every
     /// mapping with the name.
     /// </summary>
@@ -126,17 +135,21 @@ public sealed class EventActionDispatcher(
 
     /// <summary>Pairs the actions of <paramref name="mappings"/> with the context they run in.</summary>
     /// <param name="name">The name the results are reported under.</param>
+    /// <param name="kind">The kind of the mappings.</param>
     /// <param name="mappings">The actions to run, one list per mapping.</param>
     /// <param name="botEvent">The event to expose to the actions; null for a test run.</param>
+    /// <param name="fallback">Services to offer after the app's context; null for none.</param>
     /// <returns>The prepared dispatch; the context is only built when there are actions.</returns>
-    private PreparedEventDispatch Bind(string name, IReadOnlyList<IReadOnlyList<IEventAction>> mappings, BotEventArgs? botEvent)
+    private PreparedEventDispatch Bind(
+        string name, EventActionTriggerKind kind, IReadOnlyList<IReadOnlyList<IEventAction>> mappings, BotEventArgs? botEvent,
+        IEventActionContext? fallback)
     {
         if (mappings.All(actions => actions.Count == 0))
         {
-            return new PreparedEventDispatch(name, mappings, null);
+            return new PreparedEventDispatch(name, kind, mappings, null);
         }
 
-        var context = botEvent is null ? contextProvider() : new BotEventActionContext(botEvent, contextProvider());
-        return new PreparedEventDispatch(name, mappings, context);
+        IEventActionContext context = fallback is null ? contextProvider() : new CompositeEventActionContext(contextProvider(), fallback);
+        return new PreparedEventDispatch(name, kind, mappings, botEvent is null ? context : new BotEventActionContext(botEvent, context));
     }
 }

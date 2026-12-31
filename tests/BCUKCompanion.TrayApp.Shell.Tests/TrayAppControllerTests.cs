@@ -3,6 +3,7 @@ using System.Net;
 using System.Windows.Forms;
 using System.Windows.Threading;
 using BCUKCompanion.Core;
+using BCUKCompanion.Core.Actions;
 using BCUKCompanion.Core.Events;
 using BCUKCompanion.Core.Models;
 using BCUKCompanion.Core.Tokens;
@@ -113,6 +114,28 @@ public sealed class TrayAppControllerTests : IDisposable
 
             using var next = Controller();
             Assert.True(next.Start());
+        });
+    }
+
+    [SkippableFact]
+    public void Start_OffersBotActionsItsLogin_UntilDisposed()
+    {
+        WindowsOnly.Skip();
+        WpfTest.Run(() =>
+        {
+            var controller = Controller();
+            Assert.True(controller.Start());
+            var access = BCUKCompanion.TrayApp.Actions.BotActionAccess.Current;
+            Assert.NotNull(access);
+            Assert.Same(controller.Client, access.Client);
+            Assert.Equal([BCUKCompanion.Core.ApiPermissions.CompanionEvents], access.Permissions);
+            controller.LoginWindow?.Close();
+            Assert.True(access.LogInAgain());
+            Assert.False(access.LogInAgain());
+
+            controller.Dispose();
+
+            Assert.Null(BCUKCompanion.TrayApp.Actions.BotActionAccess.Current);
         });
     }
 
@@ -674,6 +697,57 @@ public sealed class TrayAppControllerTests : IDisposable
             Assert.NotSame(oldClient, controller.Client);
             Assert.True(controller.Client.IsLoggedIn);
             Assert.Equal("Server updated. You're still logged in to this server.", login.ServerStatusText.Text);
+        });
+    }
+
+    [SkippableFact]
+    public void AHostCallbackAfterAPathChange_LeavesTheServerJoinedBefore()
+    {
+        WindowsOnly.Skip();
+        SaveToken("token");
+        string? leaveBody = null;
+        bot.Respond = request =>
+        {
+            string path = request.RequestUri!.AbsolutePath;
+            if (path.EndsWith("/voice/leave", StringComparison.Ordinal))
+            {
+                leaveBody = request.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+            }
+
+            return path.Contains("/voice/", StringComparison.Ordinal)
+                ? RouteHttpHandler.Json("""{"ok":true}""")
+                : RouteHttpHandler.Json("{}", HttpStatusCode.ServiceUnavailable);
+        };
+        WpfTest.Run(async () =>
+        {
+            Task? leaving = null;
+            bool leaveOnReady = false;
+            var options = new CompanionTrayAppOptions
+            {
+                DataFolderName = folder.Name,
+                OnClientReady = client =>
+                {
+                    readyClient = client;
+                    if (leaveOnReady)
+                    {
+                        leaving = new LeaveVoiceAction().ExecuteAsync(
+                            new CompanionClientActionContext(() => client), CancellationToken.None);
+                    }
+                },
+            };
+            using var controller = Controller(options);
+            controller.Start();
+            var join = new JoinVoiceAction { ChannelId = "2", GuildId = "1" };
+            await join.ExecuteAsync(new CompanionClientActionContext(() => readyClient), CancellationToken.None);
+            controller.ShowLoginWindow();
+            var login = Assert.IsType<BCUKCompanion.TrayApp.Views.LoginWindow>(controller.LoginWindow);
+
+            leaveOnReady = true;
+            login.ServerHostBox.Text = "https://bot.example.com/companion";
+            WpfTest.Click(login.ChangeServerButton);
+            await leaving!;
+
+            Assert.Equal("""{"guildId":"1"}""", leaveBody);
         });
     }
 

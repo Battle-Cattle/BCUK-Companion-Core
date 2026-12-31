@@ -5,6 +5,7 @@ using BCUKCompanion.Core.Auth;
 using BCUKCompanion.Core.Events;
 using BCUKCompanion.Core.Models;
 using BCUKCompanion.Core.Tokens;
+using BCUKCompanion.TrayApp.Actions;
 using BCUKCompanion.TrayApp.Services;
 using BCUKCompanion.TrayApp.Updates;
 using BCUKCompanion.TrayApp.Views;
@@ -52,6 +53,8 @@ internal sealed partial class TrayAppController : IDisposable
     private bool _isConnected;
     // True from a sign-in start until the stream first connects: nothing opens a window by itself.
     private bool _isStartingQuietly;
+    /// <summary>What mappings windows use for bot actions; null until <see cref="Start"/>.</summary>
+    private BotActionAccess? _botAccess;
 
     /// <summary>Creates the controller; nothing starts until <see cref="Start"/>.</summary>
     /// <param name="options">The host app's identity, integrations and update settings.</param>
@@ -114,6 +117,8 @@ internal sealed partial class TrayAppController : IDisposable
             _options, DispatcherScheduler.For(_environment.Dispatcher), (title, text) => _trayIcon.ShowBalloon(title, text));
         _botHost = new Uri(_settings.BotHost);
         _companionClient = CreateCompanionClient(_botHost);
+        BotActionAccess.Current = _botAccess = new BotActionAccess(
+            () => _companionClient, _access.Unavailable, ShowLoginAgain, _access.Wanted);
 
         // The updater's balloons go through _trayIcon, which exists by the time it shows any.
         Action<string, string> showBalloon = (title, text) => _environment.Dispatcher.Invoke(() => _trayIcon.ShowBalloon(title, text));
@@ -238,6 +243,15 @@ internal sealed partial class TrayAppController : IDisposable
         _loginWindow.Activate();
     }
 
+    /// <summary>Opens the Login window for a dialog that wants a new login.</summary>
+    /// <returns>False when the window was already open, so a modal dialog may be holding it disabled.</returns>
+    private bool ShowLoginAgain()
+    {
+        bool alreadyOpen = _loginWindow is not null;
+        ShowLoginWindow();
+        return !alreadyOpen;
+    }
+
     /// <summary>Shows the settings window, or brings the open one to the front.</summary>
     internal void ShowSettingsWindow()
     {
@@ -333,7 +347,7 @@ internal sealed partial class TrayAppController : IDisposable
         }
 
         _botHost = change.NewHost;
-        _companionClient = CreateCompanionClient(_botHost);
+        _companionClient = CreateCompanionClient(_botHost, oldClient);
         _loginWindow?.UpdateCompanionClient(_companionClient, newBotHost);
         _settingsWindow?.UpdateCompanionClient(_companionClient);
         _settingsWindow?.RefreshBotHost(newBotHost);
@@ -377,8 +391,9 @@ internal sealed partial class TrayAppController : IDisposable
     /// seeds its activity stream with the last activity id shown for that host.
     /// </summary>
     /// <param name="botHost">The bot's base URL.</param>
+    /// <param name="replaced">The client the new one takes over from; null at startup.</param>
     /// <returns>The new client, not yet listening, after the host's <c>OnClientReady</c> callback has seen it.</returns>
-    private CompanionClient CreateCompanionClient(Uri botHost)
+    private CompanionClient CreateCompanionClient(Uri botHost, CompanionClient? replaced = null)
     {
         var httpClient = _environment.HttpHandler is { } handler ? new HttpClient(handler, disposeHandler: false) : null;
         var client = new CompanionClient(botHost, new DpapiFileTokenStore(AppPaths.TokenFile), httpClient)
@@ -403,6 +418,12 @@ internal sealed partial class TrayAppController : IDisposable
         // Saved only after every activity before it has been handled (see ActivityCheckpoint).
         client.Events.LastActivityEventIdChanged += (_, id) =>
             _activityCheckpoint.Save(() => _environment.Dispatcher.InvokeAsync(() => SaveLastActivityEventId(activityKey, id)).Task);
+
+        // Before the host sees the client: its callback may already make calls on it.
+        if (replaced is not null)
+        {
+            client.KeepJoinedVoiceServer(replaced);
+        }
 
         try
         {
@@ -573,6 +594,11 @@ internal sealed partial class TrayAppController : IDisposable
     /// <summary>Disconnects, removes the tray icon and releases the single-instance lock.</summary>
     public void Dispose()
     {
+        if (ReferenceEquals(BotActionAccess.Current, _botAccess))
+        {
+            BotActionAccess.Current = null;
+        }
+
         _companionClient?.Dispose();
         _trayIcon?.Dispose();
         _singleInstanceMutex?.ReleaseMutex();

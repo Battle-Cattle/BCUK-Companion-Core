@@ -132,6 +132,38 @@ public sealed class EventActionMappingsWindowTests : IDisposable
     }
 
     [SkippableFact]
+    public void BotActions_AreFlaggedWhileUnavailable_AndTestedWithTheTrayAppsLogin()
+    {
+        WindowsOnly.Skip();
+        WpfTest.Run(async () =>
+        {
+            var http = new RecordingHttpHandler();
+            using var client = new CompanionClient(new Uri("https://bot.example.com"), new MemoryTokenStore("token"), new HttpClient(http));
+            BotUnavailability? refusal = new("not allowed", true);
+            var window = new TestWindow(store, Config(Mapping("Party", new PlaySfxAction { Command = "horn" })))
+            {
+                BotAccess = new BotActionAccess(() => client, _ => refusal, () => true),
+            };
+            window.Show();
+            window.Select(0);
+            window.ActionList.SelectedIndex = 0;
+            Assert.Equal("Play SFX horn - unavailable: not allowed", window.ActionList.Items[0]?.ToString());
+
+            refusal = null;
+            window.RefreshActionWarnings();
+            Assert.Equal("Play SFX horn", window.ActionList.Items[0]?.ToString());
+            Assert.Equal(0, window.ActionList.SelectedIndex);
+
+            window.Click("Test");
+            await WpfTest.WaitUntil(() => window.Results.Count == 1);
+
+            Assert.Equal("Play SFX horn: OK", window.Results[0].Report);
+            Assert.Equal("/api/streamdeck/sfx", Assert.Single(http.Requests).Path);
+            window.Close();
+        });
+    }
+
+    [SkippableFact]
     public void ReturningToTheWindow_RedrawsTheMappingRows()
     {
         WindowsOnly.Skip();

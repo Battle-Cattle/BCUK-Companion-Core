@@ -21,6 +21,71 @@ public sealed partial class CompanionClient
 {
     private readonly BotActionsApiClient _botActions;
 
+    // Shared with a client that replaces this one for the same bot, so a join answered late still counts.
+    private VoiceMemory _voice = new();
+
+    // The login the running bot action was started with; calls made under another one are refused.
+    private readonly AsyncLocal<RequiredLogin?> _requiredLogin = new();
+
+    /// <summary>
+    /// The server <see cref="Actions.LeaveVoiceAction"/> leaves: the one <see cref="Actions.JoinVoiceAction"/> last
+    /// joined with the saved login. Null when there isn't one.
+    /// </summary>
+    internal JoinedServer? LastJoinedServer =>
+        Volatile.Read(ref _voice.Joined) is { } joined && joined.Token == CurrentToken() ? joined : null;
+
+    /// <summary>Records a server joined, unless the login that joined it has since been replaced.</summary>
+    /// <param name="guildId">The server joined.</param>
+    /// <param name="token">The token of the login that joined it.</param>
+    internal void RememberJoin(string guildId, string? token)
+    {
+        lock (_tokenStoreLock)
+        {
+            if (token is not null && _tokenStore.Load() == token)
+            {
+                _voice.Joined = new JoinedServer(guildId, token);
+            }
+        }
+    }
+
+    /// <summary>Forgets a server once left, unless it has been joined again meanwhile.</summary>
+    /// <param name="left">What <see cref="LastJoinedServer"/> returned before leaving.</param>
+    internal void ForgetJoin(JoinedServer left) => Interlocked.CompareExchange(ref _voice.Joined, null, left);
+
+    /// <summary>
+    /// Call on a client that replaces another for the same bot, so <see cref="Actions.LeaveVoiceAction"/> still leaves
+    /// the server joined through the replaced one. Does nothing when <paramref name="replaced"/> is for a different
+    /// scheme, host or port; a server joined with another login is still never used. Call it before using this client:
+    /// the two then also save tokens one at a time.
+    /// </summary>
+    /// <param name="replaced">The client this one takes over from.</param>
+    public void KeepJoinedVoiceServer(CompanionClient replaced)
+    {
+        if (Uri.Compare(_botHost, replaced._botHost, UriComponents.SchemeAndServer, UriFormat.Unescaped, StringComparison.OrdinalIgnoreCase) == 0)
+        {
+            // With one lock, a late join can't check the login, then record over a newer login's join.
+            _tokenStoreLock = replaced._tokenStoreLock;
+            _voice = replaced._voice;
+        }
+    }
+
+    /// <summary>The saved token, or null when there's none.</summary>
+    /// <returns>The token.</returns>
+    internal string? CurrentToken()
+    {
+        lock (_tokenStoreLock)
+        {
+            return _tokenStore.Load();
+        }
+    }
+
+    /// <summary>
+    /// Refuses the calls the rest of the calling async method makes unless this is still the saved login, checked as
+    /// each request's token is read. A login already required by a caller stays the one required.
+    /// </summary>
+    /// <param name="token">The login's token; null when there was none.</param>
+    internal void RequireLogin(string? token) => _requiredLogin.Value ??= new RequiredLogin(token);
+
     /// <summary>
     /// Raised on a thread-pool thread after one of these calls found the login expired or revoked
     /// and discarded it, so the user can be asked to log in again. The event stream reports its own
@@ -142,6 +207,11 @@ public sealed partial class CompanionClient
             token = _tokenStore.Load() ?? throw new InvalidOperationException("No companion token saved — log in first.");
         }
 
+        if (_requiredLogin.Value is { } required && required.Token != token)
+        {
+            throw new InvalidOperationException("The login changed after this was started, so the bot wasn't asked.");
+        }
+
         try
         {
             return await call(token).ConfigureAwait(false);
@@ -196,5 +266,28 @@ public sealed partial class CompanionClient
         EventHandler<RejectedLoginNotDiscardedEventArgs>? subscribers = RejectedLoginNotDiscarded;
         _ = Task.Run(() => SubscriberInvoker.Raise(
             subscribers, this, args, ex => Trace.TraceError("A RejectedLoginNotDiscarded subscriber threw: {0}", ex)));
+    }
+
+    /// <summary>A server joined. A class, so each join is distinct from earlier ones to the same server.</summary>
+    /// <param name="guildId">The server.</param>
+    /// <param name="token">The token of the login that joined it.</param>
+    internal sealed class JoinedServer(string guildId, string token)
+    {
+        /// <summary>The server.</summary>
+        public string GuildId { get; } = guildId;
+
+        /// <summary>The token of the login that joined it.</summary>
+        public string Token { get; } = token;
+    }
+
+    /// <summary>The login a bot action was started with.</summary>
+    /// <param name="Token">Its token; null when there was none.</param>
+    private sealed record RequiredLogin(string? Token);
+
+    /// <summary>Holds the server last joined, apart from the client so a replacement can share it.</summary>
+    private sealed class VoiceMemory
+    {
+        /// <summary>The server joined and the login that joined it; null when there isn't one.</summary>
+        public JoinedServer? Joined;
     }
 }

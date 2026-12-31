@@ -3,7 +3,7 @@ namespace BCUKCompanion.Core.Actions;
 /// <summary>
 /// The actions one event is going to run, resolved ahead of running them so a caller can first
 /// wait for the devices they use. The mappings are read once, when this is created (see
-/// <see cref="EventActionDispatcher.Prepare"/>), so later edits don't change what it runs.
+/// <see cref="EventActionDispatcher.Prepare(BCUKCompanion.Core.Models.BotEventArgs)"/>), so later edits don't change what it runs.
 /// </summary>
 public sealed class PreparedEventDispatch
 {
@@ -23,14 +23,16 @@ public sealed class PreparedEventDispatch
     // The paired loop markers' positions in _actions (see LoopStructure.Pair).
     private readonly Dictionary<int, int> _loops = [];
 
-    // By action position: why its devices couldn't be read.
-    private readonly Dictionary<int, string> _deviceErrors = [];
+    // By action position: why it mustn't run.
+    private readonly Dictionary<int, string> _blocked = [];
 
     /// <summary>Creates a dispatch of the actions of <paramref name="mappings"/>. A loop can't span two mappings.</summary>
     /// <param name="name">The reward title or command name the results are reported under.</param>
+    /// <param name="kind">The kind of the mappings.</param>
     /// <param name="mappings">The actions to run, in order, one list per mapping.</param>
     /// <param name="context">The context they run with; null only when there are no actions.</param>
-    internal PreparedEventDispatch(string name, IReadOnlyList<IReadOnlyList<IEventAction>> mappings, IEventActionContext? context)
+    internal PreparedEventDispatch(
+        string name, EventActionTriggerKind kind, IReadOnlyList<IReadOnlyList<IEventAction>> mappings, IEventActionContext? context)
     {
         _name = name;
         var actions = new List<IEventAction>();
@@ -46,6 +48,7 @@ public sealed class PreparedEventDispatch
 
         _actions = actions;
         _context = context;
+        BlockRestrictedActions(kind);
         Devices = CollectDevices();
     }
 
@@ -55,7 +58,8 @@ public sealed class PreparedEventDispatch
     /// <summary>
     /// Runs the actions in order, repeating those between a <see cref="LoopStartAction"/> and its
     /// <see cref="LoopEndAction"/>. One whose devices couldn't be read isn't run, since no device was
-    /// reserved for it, and gets a failed result instead. A loop marker only gets a result when it
+    /// reserved for it, and gets a failed result instead, as does one its mapping's kind mustn't run (see
+    /// <see cref="ITriggerRestrictedAction"/>). A loop marker only gets a result when it
     /// fails (no partner, or a bad count), and the actions it would have repeated then run once. A run
     /// that reaches <see cref="MaxStepsPerRun"/> stops there with a failed result.
     /// </summary>
@@ -88,7 +92,7 @@ public sealed class PreparedEventDispatch
             else if (run.TryStep(action))
             {
                 // Not null here: only a dispatch with no actions is created without a context.
-                run.Results.Add(_deviceErrors.TryGetValue(i, out var error)
+                run.Results.Add(_blocked.TryGetValue(i, out var error)
                     ? new EventActionResult(action, false, error)
                     : await ExecuteActionAsync(action, _context!, cancellationToken).ConfigureAwait(false));
             }
@@ -140,14 +144,27 @@ public sealed class PreparedEventDispatch
         return partner;
     }
 
-    /// <summary>The union of the devices the actions declare, noting in <see cref="_deviceErrors"/> those that couldn't say.</summary>
+    /// <summary>Notes in <see cref="_blocked"/> the actions a mapping of <paramref name="kind"/> mustn't run.</summary>
+    /// <param name="kind">The kind of the mappings.</param>
+    private void BlockRestrictedActions(EventActionTriggerKind kind)
+    {
+        for (var i = 0; i < _actions.Count; i++)
+        {
+            if (_actions[i] is ITriggerRestrictedAction restricted && restricted.GetTriggerError(kind) is { } error)
+            {
+                _blocked[i] = error;
+            }
+        }
+    }
+
+    /// <summary>The union of the devices the actions declare, noting in <see cref="_blocked"/> those that couldn't say.</summary>
     /// <returns>The device keys.</returns>
     private HashSet<string> CollectDevices()
     {
         var devices = new HashSet<string>(StringComparer.Ordinal);
         for (var i = 0; i < _actions.Count; i++)
         {
-            if (_actions[i] is not IDeviceEventAction action)
+            if (_blocked.ContainsKey(i) || _actions[i] is not IDeviceEventAction action)
             {
                 continue;
             }
@@ -159,7 +176,7 @@ public sealed class PreparedEventDispatch
             }
             catch (Exception ex)
             {
-                _deviceErrors[i] = $"Couldn't tell which devices it uses: {ex.Message}";
+                _blocked[i] = $"Couldn't tell which devices it uses: {ex.Message}";
             }
         }
 

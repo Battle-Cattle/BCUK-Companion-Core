@@ -128,6 +128,80 @@ public sealed class BotEventHandlerTests : IDisposable
     }
 
     [Fact]
+    public async Task ABotActionTheAppDoesntAskPermissionFor_IsntSent()
+    {
+        BotEventHandler handler = CreateHandler(new CompanionTrayAppOptions
+        {
+            CreateEventActionDispatcher = Dispatching("Lights", EventActionTriggerKind.Reward, new PlaySfxAction { Command = "horn" }),
+        });
+
+        handler.OnRedemption(client, Redemption(ackRequired: false));
+        await DrainAsync();
+
+        Assert.Empty(http.Requests);
+        Assert.Contains(balloons, b => b.Title == "Action failed" && b.Text.Contains("doesn't ask"));
+    }
+
+    [Fact]
+    public async Task ABotActionUsesTheClientTheEventCameFrom()
+    {
+        BotEventHandler handler = CreateHandler(new CompanionTrayAppOptions
+        {
+            Permissions = [ApiPermissions.SfxPlay],
+            CreateEventActionDispatcher = Dispatching("Lights", EventActionTriggerKind.Reward, new PlaySfxAction { Command = "horn" }),
+        });
+
+        handler.OnRedemption(client, Redemption(ackRequired: false));
+        await DrainAsync();
+
+        var (path, _) = Assert.Single(http.Requests);
+        Assert.Equal("/api/streamdeck/sfx", path);
+        Assert.DoesNotContain(balloons, b => b.Title == "Action failed");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ALoginReplacedBeforeTheUiThreadTakesTheEvent_IsntUsed(bool command)
+    {
+        var tokens = new MemoryTokenStore("token");
+        using var bot = new CompanionClient(new Uri("https://bot.example.com"), tokens, new HttpClient(http));
+        var deferred = new List<Func<Task>>();
+        var options = new CompanionTrayAppOptions
+        {
+            Permissions = [ApiPermissions.SfxPlay],
+            CreateEventActionDispatcher = Dispatching(
+                command ? "Hydrate" : "Lights",
+                command ? EventActionTriggerKind.Command : EventActionTriggerKind.Reward,
+                new PlaySfxAction { Command = "horn" }),
+        };
+        var handler = new BotEventHandler(
+            options,
+            work =>
+            {
+                deferred.Add(work);
+                return Task.CompletedTask;
+            },
+            (title, text) => balloons.Add((title, text)),
+            clock);
+
+        if (command)
+        {
+            handler.OnAdvancedCommand(bot, Command(ackRequired: false));
+        }
+        else
+        {
+            handler.OnRedemption(bot, Redemption(ackRequired: false));
+        }
+
+        tokens.Save("another");
+        await Assert.Single(deferred)();
+
+        Assert.Empty(http.Requests);
+        Assert.Contains(balloons, b => b.Title == "Action failed" && b.Text.Contains("login changed"));
+    }
+
+    [Fact]
     public async Task OverlappingEvents_RunTheirActionsOneAtATimeInArrivalOrder()
     {
         var gated = new GatedAction("lamp");
