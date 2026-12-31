@@ -296,6 +296,32 @@ public sealed class BotActionsTests
     }
 
     [Fact]
+    public async Task ALoginSavedWhileTheTokenIsRead_WaitsForTheRead()
+    {
+        var store = new UndeletableTokenStore();
+        string? sent = null;
+        Task? login = null;
+        CompanionClient? client = null;
+        var handler = new CallbackHandler(() =>
+        {
+            login!.Wait(TimeSpan.FromSeconds(10));
+            return new HttpResponseMessage(HttpStatusCode.Unauthorized);
+        });
+        using var http = new HttpClient(new CapturingHandler(value => sent = value, handler));
+        using var owned = client = new CompanionClient(BotHost, store, http);
+        store.OnLoad = () =>
+        {
+            login = Task.Run(() => client.SetManualToken("newer"));
+            login.Wait(TimeSpan.FromMilliseconds(200));
+        };
+
+        await Assert.ThrowsAsync<CompanionAuthException>(() => client.GetApiKeyAsync());
+
+        Assert.Equal("token", sent);
+        Assert.Equal("newer", store.Token);
+    }
+
+    [Fact]
     public async Task ARejectedToken_DoesNotDiscardALoginSavedMeanwhile()
     {
         var store = new FakeTokenStore();
@@ -328,11 +354,28 @@ public sealed class BotActionsTests
     {
         public string? Token { get; set; } = "token";
 
-        public string? Load() => Token ?? throw new IOException("locked");
+        public Action? OnLoad { get; set; }
 
-        public void Save(string token) { }
+        public string? Load()
+        {
+            Action? hook = OnLoad;
+            OnLoad = null;
+            hook?.Invoke();
+            return Token ?? throw new IOException("locked");
+        }
+
+        public void Save(string token) => Token = token;
 
         public void Clear() => throw new IOException("locked");
+    }
+
+    private sealed class CapturingHandler(Action<string?> capture, HttpMessageHandler inner) : DelegatingHandler(inner)
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            capture(request.Headers.Authorization?.Parameter);
+            return base.SendAsync(request, cancellationToken);
+        }
     }
 
     private sealed class CallbackHandler(Func<HttpResponseMessage> respond) : HttpMessageHandler

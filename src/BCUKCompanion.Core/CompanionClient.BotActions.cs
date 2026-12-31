@@ -133,9 +133,15 @@ public sealed partial class CompanionClient
     /// <returns>A task whose result is the call's.</returns>
     private async Task<T> CallBotAsync<T>(Func<string, Task<T>> call)
     {
-        // Read before the token, so a login saved after it counts as newer.
-        (int Logins, int Logouts) sentWith = (Volatile.Read(ref _loginCount), LogoutCount);
-        string token = _tokenStore.Load() ?? throw new InvalidOperationException("No companion token saved — log in first.");
+        (int Logins, int Logouts) sentWith;
+        string token;
+        // Read together, so no login can be saved between the counts and the token they describe.
+        lock (_tokenStoreLock)
+        {
+            sentWith = (_loginCount, LogoutCount);
+            token = _tokenStore.Load() ?? throw new InvalidOperationException("No companion token saved — log in first.");
+        }
+
         try
         {
             return await call(token).ConfigureAwait(false);
