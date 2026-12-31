@@ -69,6 +69,31 @@ public class DpapiFileTokenStoreTests
 
     [SkippableFact]
     [Trait("Platform", "Windows")]
+    public void AMarkThatCannotBeWritten_StillSavesTheLogin()
+    {
+        Skip.IfNot(OperatingSystem.IsWindows(), "DPAPI is only supported on Windows.");
+
+        string path = Path.Combine(Path.GetTempPath(), $"bcuk-companion-test-{Guid.NewGuid()}.bin");
+        // A folder where the mark's temp file goes makes writing the mark fail.
+        string blocker = path + ".browser" + AtomicFile.TempSuffix;
+        Directory.CreateDirectory(blocker);
+        var store = new DpapiFileTokenStore(path);
+        try
+        {
+            store.SaveFromBrowserLogin("issued");
+
+            Assert.Equal("issued", store.Load());
+            Assert.False(store.IsFromBrowserLogin("issued"));
+        }
+        finally
+        {
+            store.Clear();
+            Directory.Delete(blocker);
+        }
+    }
+
+    [SkippableFact]
+    [Trait("Platform", "Windows")]
     public void ALockedTokenFileMakesLoadThrowButNotIsLoggedIn()
     {
         Skip.IfNot(OperatingSystem.IsWindows(), "DPAPI is only supported on Windows.");
