@@ -139,8 +139,9 @@ Notes:
 - On failure (expired/already used/invalid) the response is `400` with
   `{ "ok": false, "error": "Invalid or expired code" }`.
 - The app should store the returned token securely (OS keychain, or at
-  minimum a file with restrictive permissions) — it does not expire and is
-  the only credential needed from here on.
+  minimum a file with restrictive permissions) — it is the only credential
+  needed from here on. It expires if left unused for too long, so the app must
+  be able to send the user through login again.
 
 ## Option B — Manual token (no app-side OAuth needed)
 
@@ -151,8 +152,8 @@ For simpler setups, the user can skip the OAuth dance entirely:
 2. Clicking "Issue Token" generates a new token and displays it **once** —
    it is never shown again, only its hash is stored.
 3. User copies the token and pastes it into the companion app's settings.
-4. Issuing a new token automatically invalidates the previous one (one
-   active token per user). The same page has a "Revoke" button.
+4. A user can have several keys at once, so making a new one doesn't stop an
+   older one working: revoke the old one from the same page.
 
 This is the path to recommend if you don't want to build the loopback HTTP
 server / browser-launch logic at all — just give users a paste-a-token field.
@@ -291,5 +292,6 @@ Run this against the bot's database before the feature will work.
 - The one-time code exchange and token issuance happen in a single DB
   transaction — a code can't be "burned" without successfully producing a
   usable token.
-- A user has exactly one active token at a time; issuing a new one
-  (via either flow) immediately invalidates the old one.
+- A user can have several keys at once; issuing a new one doesn't revoke the
+  others. An app should revoke the token it replaces (Core does, after a
+  browser login), and the user can revoke any key from the dashboard.

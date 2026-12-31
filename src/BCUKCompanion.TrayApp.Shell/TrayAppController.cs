@@ -228,7 +228,7 @@ internal sealed partial class TrayAppController : IDisposable
         _loginWindow = new LoginWindow(_companionClient, _settings.BotHost) { Title = $"{_options.DisplayName} — Login" };
         _loginWindow.LoginSucceeded += (_, _) =>
         {
-            _access.Clear();
+            ClearAccess();
             _trayIcon.SetLoggedIn(true);
             StartSession();
         };
@@ -258,7 +258,7 @@ internal sealed partial class TrayAppController : IDisposable
             // Not if a login saved meanwhile (e.g. from the open Login window) has already connected.
             if (!_companionClient.IsLoggedIn)
             {
-                _access.Clear();
+                ClearAccess();
                 ResetConnectionStatus();
             }
 
@@ -329,7 +329,7 @@ internal sealed partial class TrayAppController : IDisposable
 
         if (!sameServer)
         {
-            _access.Clear();
+            ClearAccess();
         }
 
         _botHost = change.NewHost;
@@ -366,6 +366,7 @@ internal sealed partial class TrayAppController : IDisposable
         client.ListenLoopFaulted -= OnListenLoopFaulted;
         client.Events.SubscriberFailed -= OnSubscriberFailed;
         client.LoginRejected -= OnLoginRejected;
+        client.RejectedLoginNotDiscarded -= OnRejectedLoginNotDiscarded;
     }
 
     /// <summary>
@@ -388,6 +389,7 @@ internal sealed partial class TrayAppController : IDisposable
         client.ListenLoopFaulted += OnListenLoopFaulted;
         client.Events.SubscriberFailed += OnSubscriberFailed;
         client.LoginRejected += OnLoginRejected;
+        client.RejectedLoginNotDiscarded += OnRejectedLoginNotDiscarded;
 
         // The connect-time catch-up returns recent activity whether or not a previous run already
         // showed it, so seed the stream with the last id this app showed for this bot host. With
@@ -471,7 +473,9 @@ internal sealed partial class TrayAppController : IDisposable
             }
             else if (state == CompanionConnectionState.PermissionMissing)
             {
-                Announce(_access.TakeAnnouncement(ApiPermissions.CompanionEvents));
+                _access.Refuse(ApiPermissions.CompanionEvents);
+                ShowAccess();
+                Announce(_access.TakeAnnouncement());
             }
         });
     }
@@ -495,7 +499,7 @@ internal sealed partial class TrayAppController : IDisposable
 
         if (LoginCleanup.DiscardRejectedLogin(_companionClient, ReportFailure))
         {
-            _access.Clear();
+            ClearAccess();
             _trayIcon.SetLoggedIn(_companionClient.IsLoggedIn);
 
             // The failure has its own balloon, which another must not replace. The tray item may say

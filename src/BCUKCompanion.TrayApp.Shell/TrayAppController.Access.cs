@@ -26,7 +26,6 @@ internal sealed partial class TrayAppController
         else
         {
             _isConnected = true;
-            _isStartingQuietly = false;
             _trayIcon.SetStatus(_options.DisplayName, LoggedInStatus);
             _trayIcon.SetConnected(true);
             _settingsWindow?.UpdateConnectionStatus(true);
@@ -42,16 +41,24 @@ internal sealed partial class TrayAppController
         CompanionClient client = _companionClient;
         if (!client.IsLoggedIn)
         {
-            _access.Clear();
-            ShowAccess();
+            ClearAccess();
             return;
         }
 
         if (await _access.RefreshAsync(client).ConfigureAwait(true) && ReferenceEquals(client, _companionClient))
         {
+            // Without a stream to connect, the bot accepting the login is what ends a quiet start.
+            _isStartingQuietly &= _access.ReceivesEvents || _access.Info is null;
             ShowAccess();
             Announce(_access.TakeAnnouncement());
         }
+    }
+
+    /// <summary>Forgets what the ended or replaced login could do, in an open Settings window too.</summary>
+    private void ClearAccess()
+    {
+        _access.Clear();
+        ShowAccess();
     }
 
     /// <summary>Shows what the login can do in the open Settings window, if any.</summary>
@@ -79,8 +86,7 @@ internal sealed partial class TrayAppController
                 return;
             }
 
-            _access.Clear();
-            ShowAccess();
+            ClearAccess();
             _trayIcon.SetLoggedIn(false);
             ResetConnectionStatus();
             if (_access.ReceivesEvents)
@@ -90,6 +96,22 @@ internal sealed partial class TrayAppController
             }
 
             AskForLogin(InvalidLoginMessage);
+        });
+
+    /// <summary>A rejected login couldn't be discarded, so the app still looks logged in: says so and offers a new login.</summary>
+    /// <param name="sender">The client that was rejected; a replaced one is ignored.</param>
+    /// <param name="failure">Why the token couldn't be discarded.</param>
+    private void OnRejectedLoginNotDiscarded(object? sender, Exception failure) =>
+        _ = _environment.Dispatcher.InvokeAsync(() =>
+        {
+            if (!ReferenceEquals(sender, _companionClient))
+            {
+                return;
+            }
+
+            _trayIcon.ShowBalloon(_options.DisplayName, $"Couldn't discard the rejected login: {failure.Message}");
+            // Open even when starting quietly: the tray still says Account, and this balloon mustn't be replaced.
+            ShowLoginWindow();
         });
 
     /// <summary>The balloon for a login the bot no longer accepts, while starting quietly.</summary>

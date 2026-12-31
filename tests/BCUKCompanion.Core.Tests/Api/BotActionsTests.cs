@@ -1,3 +1,4 @@
+using BCUKCompanion.Core.Tokens;
 using System.Net;
 using BCUKCompanion.Core.Models;
 using Xunit;
@@ -248,6 +249,23 @@ public sealed class BotActionsTests
     }
 
     [Fact]
+    public async Task ARejectedToken_ThatCantBeDeleted_ReportsWhy_AndTheRejection()
+    {
+        using var client = new CompanionClient(
+            BotHost, new UndeletableTokenStore(), new HttpClient(new FakeHttpMessageHandler(HttpStatusCode.Unauthorized, "{}")));
+        var rejected = new TaskCompletionSource<CompanionAuthException>();
+        var notDiscarded = new TaskCompletionSource<Exception>();
+        client.LoginRejected += (_, ex) => rejected.TrySetResult(ex);
+        client.RejectedLoginNotDiscarded += (_, ex) => notDiscarded.TrySetResult(ex);
+
+        await Assert.ThrowsAsync<CompanionAuthException>(() => client.GetApiKeyAsync());
+
+        Assert.IsType<IOException>(await notDiscarded.Task.WaitAsync(TimeSpan.FromSeconds(10)));
+        await rejected.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.True(client.IsLoggedIn);
+    }
+
+    [Fact]
     public async Task ARejectedToken_DoesNotDiscardALoginSavedMeanwhile()
     {
         var store = new FakeTokenStore();
@@ -274,6 +292,15 @@ public sealed class BotActionsTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => client.GetApiKeyAsync());
 
         Assert.Null(handler.LastRequest);
+    }
+
+    private sealed class UndeletableTokenStore : ITokenStore
+    {
+        public string? Load() => "token";
+
+        public void Save(string token) { }
+
+        public void Clear() => throw new IOException("locked");
     }
 
     private sealed class CallbackHandler(Func<HttpResponseMessage> respond) : HttpMessageHandler

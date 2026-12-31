@@ -28,6 +28,13 @@ public sealed partial class CompanionClient
     /// </summary>
     public event EventHandler<CompanionAuthException>? LoginRejected;
 
+    /// <summary>
+    /// Raised on a thread-pool thread when one of these calls found the login expired or revoked but
+    /// couldn't discard it, with why. <see cref="IsLoggedIn"/> may still be true, so tell the user and
+    /// offer a new login. <see cref="LoginRejected"/> is raised too.
+    /// </summary>
+    public event EventHandler<Exception>? RejectedLoginNotDiscarded;
+
     /// <summary>What the saved login is and can do (GET /api/key). Any valid key may ask.</summary>
     /// <param name="cancellationToken">Cancels the request.</param>
     /// <returns>A task whose result is the key's permissions, expiry and server approvals.</returns>
@@ -162,6 +169,9 @@ public sealed partial class CompanionClient
         {
             // The caller still gets the rejection, and is still asked to log in.
             Trace.TraceError("Couldn't discard the rejected login: {0}", ex);
+            EventHandler<Exception>? failureSubscribers = RejectedLoginNotDiscarded;
+            _ = Task.Run(() => SubscriberInvoker.Raise(
+                failureSubscribers, this, ex, error => Trace.TraceError("A RejectedLoginNotDiscarded subscriber threw: {0}", error)));
         }
 
         EventHandler<CompanionAuthException>? subscribers = LoginRejected;

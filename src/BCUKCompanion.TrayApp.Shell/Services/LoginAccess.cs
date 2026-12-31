@@ -16,6 +16,8 @@ internal sealed class LoginAccess
     // Bumped by every refresh and clear, so an answer about an earlier login is dropped.
     private int _generation;
     private bool _announced;
+    // Permissions the bot has refused this login, whether or not its details are known.
+    private readonly HashSet<string> _refused = [];
 
     /// <summary>Creates the tracker.</summary>
     /// <param name="wanted">The permissions the app asks for; none means events only, as the bot reads it.</param>
@@ -37,7 +39,8 @@ internal sealed class LoginAccess
     public string? Problem { get; private set; }
 
     /// <summary>The wanted permissions the login is known not to have.</summary>
-    public IReadOnlyList<string> Missing => Info is null ? [] : Wanted.Except(Info.Permissions).ToList();
+    public IReadOnlyList<string> Missing =>
+        Wanted.Where(p => _refused.Contains(p) || (Info is not null && !Info.Permissions.Contains(p))).ToList();
 
     /// <summary>Forgets what was known, for a login that has ended or been replaced.</summary>
     public void Clear()
@@ -45,7 +48,12 @@ internal sealed class LoginAccess
         _generation++;
         Info = null;
         Problem = null;
+        _refused.Clear();
     }
+
+    /// <summary>Records that the bot refused the current login something.</summary>
+    /// <param name="permission">The permission it said the login lacks.</param>
+    public void Refuse(string permission) => _refused.Add(permission);
 
     /// <summary>
     /// Asks the bot what <paramref name="client"/>'s login can do. A rejected login isn't a problem
@@ -83,12 +91,10 @@ internal sealed class LoginAccess
     }
 
     /// <summary>The balloon asking for a new login, the first time something wanted is missing.</summary>
-    /// <param name="knownMissing">A permission the bot has already refused, whether or not the login's details are known.</param>
     /// <returns>The balloon text, or null when nothing is missing or it was already said.</returns>
-    public string? TakeAnnouncement(string? knownMissing = null)
+    public string? TakeAnnouncement()
     {
-        IEnumerable<string> missing = knownMissing is null ? Missing : Missing.Append(knownMissing);
-        List<string> names = missing.Distinct().Select(ApiPermissions.Describe).ToList();
+        List<string> names = Missing.Select(ApiPermissions.Describe).ToList();
         if (_announced || names.Count == 0)
         {
             return null;

@@ -48,6 +48,22 @@ public sealed class LoginAccessTests
     }
 
     [Fact]
+    public async Task ARefusedPermission_StaysMissing_UntilTheLoginChanges()
+    {
+        var access = new LoginAccess([]);
+        using var client = Client("""{"ok":false,"error":"nope"}""", HttpStatusCode.InternalServerError);
+
+        access.Refuse(ApiPermissions.CompanionEvents);
+        await access.RefreshAsync(client);
+
+        Assert.Equal([ApiPermissions.CompanionEvents], access.Missing);
+        Assert.Contains("Receive events", access.TakeAnnouncement());
+
+        access.Clear();
+        Assert.Empty(access.Missing);
+    }
+
+    [Fact]
     public async Task AFailedCheck_SaysWhy()
     {
         var access = new LoginAccess([ApiPermissions.SfxPlay]);

@@ -749,6 +749,55 @@ public sealed class TrayAppControllerTests : IDisposable
     }
 
     [SkippableFact]
+    public void AnAppWithoutEvents_StartedAtSignIn_OnlyShowsABalloonForARejectedKey()
+    {
+        WindowsOnly.Skip();
+        SaveToken("token");
+        bot.Respond = _ => RouteHttpHandler.Json("""{"ok":false,"error":"key_expired"}""", HttpStatusCode.Unauthorized);
+        WpfTest.Run(async () =>
+        {
+            using var controller = Controller(WithoutEvents());
+            controller.Start(["--minimized"]);
+
+            await WpfTest.WaitUntil(() => Balloon(controller).Contains("no longer valid"));
+            Assert.Null(controller.LoginWindow);
+        });
+    }
+
+    [SkippableFact]
+    public void AnAppWithoutEvents_StopsBeingQuietOnceTheLoginIsAccepted()
+    {
+        WindowsOnly.Skip();
+        SaveToken("token");
+        bot.Respond = _ => RouteHttpHandler.Json(EventsOnlyKey);
+        WpfTest.Run(async () =>
+        {
+            using var controller = Controller(WithoutEvents());
+            controller.Start(["--minimized"]);
+
+            await WpfTest.WaitUntil(() => !controller.RelaunchesMinimized());
+        });
+    }
+
+    [SkippableFact]
+    public void AnAppWithoutEvents_ReportsARejectedKeyThatCantBeDeleted()
+    {
+        WindowsOnly.Skip();
+        SaveToken("token");
+        bot.Respond = _ => RouteHttpHandler.Json("{}", HttpStatusCode.Unauthorized);
+        // Held open without delete sharing, so discarding the rejected token fails.
+        using var locked = new FileStream(AppPaths.TokenFile, FileMode.Open, FileAccess.Read, FileShare.Read);
+        WpfTest.Run(async () =>
+        {
+            using var controller = Controller(WithoutEvents());
+            controller.Start(["--minimized"]);
+
+            await WpfTest.WaitUntil(() => controller.LoginWindow is not null);
+            Assert.StartsWith("Test Companion: Couldn't discard the rejected login:", Balloon(controller));
+        });
+    }
+
+    [SkippableFact]
     public void AStreamRefusedForItsPermission_SaysToLogInAgain()
     {
         WindowsOnly.Skip();
@@ -764,6 +813,8 @@ public sealed class TrayAppControllerTests : IDisposable
             await WpfTest.WaitUntil(() => Balloon(controller).Contains("Log in again to allow this: Receive events"));
             Assert.Equal("Test Companion — Log in again to receive events", controller.TrayIcon.NotifyIcon.Text);
             Assert.True(controller.Client.IsLoggedIn);
+            controller.ShowSettingsWindow();
+            Assert.Equal(System.Windows.Visibility.Visible, controller.SettingsWindow!.LoginAgainButton.Visibility);
         });
     }
 
