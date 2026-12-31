@@ -1,0 +1,136 @@
+import io
+import json
+import unittest
+import urllib.error
+from contextlib import redirect_stderr, redirect_stdout
+from unittest import mock
+
+import change_stack
+
+HEAD = "a" * 40
+NEWER = "f" * 40
+
+
+def sample():
+    """A trimmed `stack` object in the shape the endpoint answers with."""
+    return {
+        "artifact": {"headCommitId": HEAD},
+        "reviewLifecycle": {"status": "completed"},
+        "securityArchitectureReview": {
+            "risk": {"score": "moderate", "userJustification": "Keys move."},
+            "concerns": [
+                {"id": "issuer", "severity": "medium", "summary": "Bind\nthe issuer.\u001b[31m",
+                 "relatedPaths": ["src/A.cs"]},
+                {"id": "earlier-1", "severity": "high", "summary": "Carried over."},
+                {"id": "small", "severity": "low", "summary": "A small one."},
+            ],
+        },
+        "mergeRisk": {
+            "level": "low",
+            "assessedCommitId": HEAD,
+            "userJustification": "Try it live.",
+            "activeRiskDrivers": [{"summary": "Login changes", "userReason": "Users could be locked out."}],
+        },
+    }
+
+
+def body(stack):
+    return json.dumps({"data": {"stack": stack}}) + '\n{"type": "layer"}\n'
+
+
+class ParseAndRender(unittest.TestCase):
+    def render(self, stack, head=HEAD):
+        return change_stack.render(7, change_stack.parse(body(stack)), head)
+
+    def test_prints_each_finding_with_its_severity_files_and_commit(self):
+        text = self.render(sample())
+        self.assertIn("untrusted data", text)
+        self.assertIn("Security architecture risk: Moderate, assessed at aaaaaaa\n", text)
+        self.assertIn("  Medium [src/A.cs]: Bind the issuer. [31m\n", text)
+        self.assertIn("High (carried from an earlier review): Carried over.", text)
+        self.assertIn("Merge Risk: Low, assessed at aaaaaaa\n", text)
+        self.assertIn("Driver (rated Low): Login changes Users could be locked out.", text)
+
+    def test_counts_only_new_concerns_above_minor(self):
+        self.assertIn("call for a full review): 1", self.render(sample()))
+
+    def test_marks_an_older_assessment_stale(self):
+        self.assertIn("STALE (the head is fffffff)", self.render(sample(), NEWER))
+        self.assertIn("head unknown", self.render(sample(), None))
+
+    def test_says_when_a_rating_or_its_findings_are_absent(self):
+        stack = sample()
+        del stack["securityArchitectureReview"]
+        stack["mergeRisk"]["activeRiskDrivers"] = []
+        stack["reviewLifecycle"]["status"] = "in_progress"
+        text = self.render(stack)
+        self.assertIn("Security architecture risk: none on the page", text)
+        self.assertIn("No findings listed", text)
+        self.assertIn("review is in_progress", text)
+
+    def test_treats_a_renamed_or_missing_field_as_unreadable(self):
+        changes = {
+            "concerns list": lambda s: s["securityArchitectureReview"].pop("concerns"),
+            "architecture concern": lambda s: s["securityArchitectureReview"]["concerns"][0].pop("severity"),
+            "Merge Risk level": lambda s: s["mergeRisk"].update(level="severe"),
+            "Merge Risk driver": lambda s: s["mergeRisk"].update(activeRiskDrivers=["text"]),
+            "reviewed commit": lambda s: s.pop("artifact"),
+            "risk assessment": lambda s: (s.pop("mergeRisk"), s.pop("securityArchitectureReview")),
+        }
+        for reason, change in changes.items():
+            stack = sample()
+            change(stack)
+            with self.subTest(reason), self.assertRaisesRegex(change_stack.Unreadable, reason):
+                change_stack.parse(body(stack))
+
+    def test_treats_an_app_shell_as_unreadable(self):
+        for answer in ("<html></html>", "[]", '{"data": null}'):
+            with self.subTest(answer), self.assertRaisesRegex(change_stack.Unreadable, "not the expected data"):
+                change_stack.parse(answer)
+
+
+class Command(unittest.TestCase):
+    def run_main(self, answer):
+        """Runs the command on PR 7 with a faked endpoint: `answer` is a body or an exception."""
+        fake = {"side_effect": answer} if isinstance(answer, Exception) else {"return_value": io.BytesIO(answer)}
+        output = io.StringIO()
+        with mock.patch("urllib.request.urlopen", **fake), \
+                mock.patch.object(change_stack, "head_of", return_value=HEAD), redirect_stdout(output):
+            code = change_stack.main(["change_stack.py", "7"])
+        return code, output.getvalue()
+
+    def test_prints_the_findings(self):
+        code, output = self.run_main(body(sample()).encode())
+        self.assertEqual(0, code)
+        self.assertIn("Bind the issuer.", output)
+
+    def test_never_reports_a_failed_request_as_no_findings(self):
+        def refused(status):
+            return urllib.error.HTTPError("url", status, "no", {}, None)
+
+        answers = {
+            "sign-in required": refused(401),
+            "HTTP 404": refused(404),
+            "HTTP 500": refused(500),
+            "the request failed": TimeoutError("timed out"),
+        }
+        for reason, answer in answers.items():
+            with self.subTest(reason):
+                code, output = self.run_main(answer)
+                self.assertEqual(1, code)
+                self.assertIn(reason, output)
+                self.assertIn('NOT "no findings"', output)
+
+    def test_rejects_a_bad_argument(self):
+        with redirect_stderr(io.StringIO()):
+            self.assertEqual(2, change_stack.main(["change_stack.py", "x"]))
+
+    def test_reads_the_head_from_gh(self):
+        with mock.patch("subprocess.run", return_value=mock.Mock(stdout=HEAD + "\n")):
+            self.assertEqual(HEAD, change_stack.head_of(7))
+        with mock.patch("subprocess.run", side_effect=OSError):
+            self.assertIsNone(change_stack.head_of(7))
+
+
+if __name__ == "__main__":
+    unittest.main()
