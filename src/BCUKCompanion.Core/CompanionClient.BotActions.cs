@@ -133,6 +133,8 @@ public sealed partial class CompanionClient
     /// <returns>A task whose result is the call's.</returns>
     private async Task<T> CallBotAsync<T>(Func<string, Task<T>> call)
     {
+        // Read before the token, so a login saved after it counts as newer.
+        (int Logins, int Logouts) sentWith = (Volatile.Read(ref _loginCount), LogoutCount);
         string token = _tokenStore.Load() ?? throw new InvalidOperationException("No companion token saved — log in first.");
         try
         {
@@ -140,15 +142,16 @@ public sealed partial class CompanionClient
         }
         catch (CompanionAuthException rejection)
         {
-            DiscardRejectedLogin(token, rejection);
+            DiscardRejectedLogin(token, sentWith, rejection);
             throw;
         }
     }
 
     /// <summary>Discards <paramref name="rejected"/> if it's still the saved token, and raises <see cref="LoginRejected"/>.</summary>
     /// <param name="rejected">The token the bot refused.</param>
+    /// <param name="sentWith">The login and logout counts when it was read.</param>
     /// <param name="rejection">Why it was refused.</param>
-    private void DiscardRejectedLogin(string rejected, CompanionAuthException rejection)
+    private void DiscardRejectedLogin(string rejected, (int Logins, int Logouts) sentWith, CompanionAuthException rejection)
     {
         try
         {
@@ -169,7 +172,7 @@ public sealed partial class CompanionClient
         {
             // The caller still gets the rejection, and is still asked to log in.
             Trace.TraceError("Couldn't discard the rejected login: {0}", ex);
-            ReportNotDiscarded(rejected, ex);
+            ReportNotDiscarded(sentWith, ex);
         }
 
         EventHandler<CompanionAuthException>? subscribers = LoginRejected;
@@ -178,28 +181,14 @@ public sealed partial class CompanionClient
     }
 
     /// <summary>Raises <see cref="RejectedLoginNotDiscarded"/> on a thread-pool thread.</summary>
-    /// <param name="rejected">The token that couldn't be discarded.</param>
-    /// <param name="failure">Why it couldn't.</param>
-    private void ReportNotDiscarded(string rejected, Exception failure)
+    /// <param name="sentWith">The login and logout counts when the rejected token was read.</param>
+    /// <param name="failure">Why it couldn't be discarded.</param>
+    private void ReportNotDiscarded((int Logins, int Logouts) sentWith, Exception failure)
     {
-        var args = new RejectedLoginNotDiscardedEventArgs(failure, () => IsStillSaved(rejected));
+        var args = new RejectedLoginNotDiscardedEventArgs(
+            failure, () => sentWith == (Volatile.Read(ref _loginCount), LogoutCount));
         EventHandler<RejectedLoginNotDiscardedEventArgs>? subscribers = RejectedLoginNotDiscarded;
         _ = Task.Run(() => SubscriberInvoker.Raise(
             subscribers, this, args, ex => Trace.TraceError("A RejectedLoginNotDiscarded subscriber threw: {0}", ex)));
-    }
-
-    /// <summary>Whether <paramref name="token"/> may still be the saved token.</summary>
-    /// <param name="token">The token to compare with.</param>
-    /// <returns>False once a different token is saved, or none; true also when it can't be read.</returns>
-    private bool IsStillSaved(string token)
-    {
-        try
-        {
-            return _tokenStore.Load() == token;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return true;
-        }
     }
 }

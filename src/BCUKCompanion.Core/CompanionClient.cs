@@ -38,6 +38,8 @@ public sealed partial class CompanionClient : IDisposable
     // The token the listen loop that's running right now connected with, or null between loops.
     // Loops never overlap, so an event the stream raises comes from the loop using this token.
     private string? _listeningToken;
+    // Logins saved by this client, so a late report about an earlier one can tell it was replaced.
+    private int _loginCount;
 
     private int _logoutCount;
 
@@ -243,8 +245,16 @@ public sealed partial class CompanionClient : IDisposable
 
         lock (_tokenStoreLock)
         {
-            _tokenStore.Save(token);
+            SaveLogin(token);
         }
+    }
+
+    /// <summary>Saves a new login and counts it; call with the token store lock held.</summary>
+    /// <param name="token">The new login's token.</param>
+    private void SaveLogin(string token)
+    {
+        _tokenStore.Save(token);
+        Interlocked.Increment(ref _loginCount);
     }
 
     /// <summary>

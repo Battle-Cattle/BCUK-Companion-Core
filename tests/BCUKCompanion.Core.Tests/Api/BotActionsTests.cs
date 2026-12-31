@@ -268,10 +268,11 @@ public sealed class BotActionsTests
     }
 
     [Theory]
-    [InlineData("token", true)]
-    [InlineData("newer", false)]
-    [InlineData(null, true)]
-    public async Task AnUndiscardedLogin_KnowsWhetherItWasReplaced(string? savedLater, bool stillSaved)
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task AnUndiscardedLogin_KnowsWhetherItWasReplaced(bool replaced, bool unreadable)
     {
         var store = new UndeletableTokenStore();
         using var client = new CompanionClient(
@@ -281,10 +282,17 @@ public sealed class BotActionsTests
         await Assert.ThrowsAsync<CompanionAuthException>(() => client.GetApiKeyAsync());
         var failure = await notDiscarded.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
-        // Null stands for a token file that can no longer be read.
-        store.Token = savedLater;
+        if (replaced)
+        {
+            client.SetManualToken("newer");
+        }
 
-        Assert.Equal(stillSaved, failure.IsStillSaved());
+        if (unreadable)
+        {
+            store.Token = null;
+        }
+
+        Assert.Equal(!replaced, failure.IsStillSaved());
     }
 
     [Fact]

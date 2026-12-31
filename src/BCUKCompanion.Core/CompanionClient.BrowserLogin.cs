@@ -41,7 +41,7 @@ public sealed partial class CompanionClient
         lock (_tokenStoreLock)
         {
             replaced = previous is not null && previous != token && LoadReplacedToken().Token == previous;
-            _tokenStore.Save(token);
+            SaveLogin(token);
         }
 
         if (replaced)
