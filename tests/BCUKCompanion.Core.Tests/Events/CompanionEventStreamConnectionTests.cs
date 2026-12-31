@@ -143,6 +143,41 @@ public sealed class CompanionEventStreamConnectionTests
     }
 
     [Fact]
+    public async Task AMissingPermission_StopsTheStream()
+    {
+        var stream = Stream(new DelegateHandler(() => new HttpResponseMessage(HttpStatusCode.Forbidden)
+        {
+            Content = new StringContent("""{"ok":false,"error":"missing_permission","permission":"companion.events"}"""),
+        }));
+
+        using var cts = new CancellationTokenSource(TestTimeout);
+        var states = new List<CompanionConnectionState>();
+        stream.ConnectionStateChanged += (_, s) => states.Add(s);
+        await stream.RunAsync("token", cts.Token);
+
+        Assert.Equal([CompanionConnectionState.Connecting, CompanionConnectionState.PermissionMissing], states);
+    }
+
+    [Fact]
+    public async Task AnyOtherForbidden_IsRetried()
+    {
+        var states = await RunOnceAsync(Stream(new DelegateHandler(() => Status(HttpStatusCode.Forbidden))));
+
+        Assert.Equal([CompanionConnectionState.Connecting, CompanionConnectionState.Disconnected], states);
+    }
+
+    [Fact]
+    public async Task AForbiddenWhoseBodyCantBeRead_IsRetried()
+    {
+        var states = await RunOnceAsync(Stream(new DelegateHandler(() => new HttpResponseMessage(HttpStatusCode.Forbidden)
+        {
+            Content = new StreamContent(new FailingStream(new IOException("dropped"))),
+        })));
+
+        Assert.Equal([CompanionConnectionState.Connecting, CompanionConnectionState.Disconnected], states);
+    }
+
+    [Fact]
     public async Task RateLimiting_IsReportedAndRetried()
     {
         var states = await RunOnceAsync(Stream(new DelegateHandler(() => Status((HttpStatusCode)429))));

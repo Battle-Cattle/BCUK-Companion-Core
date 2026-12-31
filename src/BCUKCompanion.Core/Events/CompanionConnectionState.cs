@@ -20,4 +20,10 @@ public enum CompanionConnectionState
 
     /// <summary>The bot rejected the token (401). The stream stops: the user has to log in again.</summary>
     AuthenticationFailed,
+
+    /// <summary>
+    /// The bot accepted the token but it isn't allowed to receive events (403 <c>missing_permission</c>).
+    /// The stream stops: the user has to log in again and allow it.
+    /// </summary>
+    PermissionMissing,
 }

@@ -199,17 +199,30 @@ internal sealed class CompanionApiClient
             throw new InvalidOperationException("No companion token saved — log in first.");
         }
 
-        var requestUri = new Uri(_botHost, path);
-        using var request = new HttpRequestMessage(method, requestUri);
+        var request = new ApiRequest(method, path, jsonBody, operationDescription);
+        return await SendWithTokenAsync<TResponse>(token, request, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Like <see cref="SendAsync{TResponse}"/>, but with a token the caller already loaded.</summary>
+    /// <typeparam name="TResponse">The response body's shape.</typeparam>
+    /// <param name="token">The bearer token to send.</param>
+    /// <param name="call">What to send.</param>
+    /// <param name="cancellationToken">Cancels the request.</param>
+    /// <returns>A task whose result is the parsed response, whose envelope has <c>ok: true</c>.</returns>
+    internal async Task<TResponse> SendWithTokenAsync<TResponse>(string token, ApiRequest call, CancellationToken cancellationToken)
+        where TResponse : ApiEnvelope
+    {
+        var requestUri = new Uri(_botHost, call.Path);
+        using var request = new HttpRequestMessage(call.Method, requestUri);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-        if (jsonBody is not null)
+        if (call.JsonBody is not null)
         {
-            request.Content = new StringContent(jsonBody, System.Text.Encoding.UTF8, "application/json");
+            request.Content = new StringContent(call.JsonBody, System.Text.Encoding.UTF8, "application/json");
         }
 
         using HttpResponseMessage response = await _httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
         string body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-        return ParseResponse<TResponse>(response.StatusCode, body, operationDescription);
+        return ParseResponse<TResponse>(response.StatusCode, body, call.Description);
     }
 
     /// <summary>
@@ -221,20 +234,16 @@ internal sealed class CompanionApiClient
     /// <param name="body">The response body text.</param>
     /// <param name="operationDescription">Names the request in error messages, e.g. "Fetching rewards".</param>
     /// <returns>The parsed response, whose envelope has <c>ok: true</c>.</returns>
-    /// <exception cref="CompanionAuthException"><paramref name="statusCode"/> is 401.</exception>
+    /// <exception cref="CompanionAuthException"><paramref name="statusCode"/> is 401 (<see cref="CompanionKeyExpiredException"/> for an expired key).</exception>
+    /// <exception cref="CompanionPermissionException">The key lacks the permission the route needs.</exception>
+    /// <exception cref="CompanionServerApprovalException">No server, or not the one targeted, has approved the user.</exception>
     /// <exception cref="CompanionApiException">Any other non-success status, an unparseable body, or an <c>ok: false</c> envelope.</exception>
     internal static TResponse ParseResponse<TResponse>(HttpStatusCode statusCode, string body, string operationDescription)
         where TResponse : ApiEnvelope
     {
-        if (statusCode == HttpStatusCode.Unauthorized)
-        {
-            throw new CompanionAuthException(JsonHelpers.TryGetString(body, "error") ?? "The companion token was rejected — log in again.", (int)statusCode);
-        }
-
         if ((int)statusCode is < 200 or > 299)
         {
-            string message = JsonHelpers.TryGetString(body, "error") ?? $"{operationDescription} failed with status {(int)statusCode}.";
-            throw new CompanionApiException(message, (int)statusCode);
+            throw ApiErrors.From(statusCode, body, operationDescription);
         }
 
         TResponse? parsed;

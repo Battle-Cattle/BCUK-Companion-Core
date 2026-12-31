@@ -11,7 +11,7 @@ namespace BCUKCompanion.Core;
 /// High-level entry point a companion app wires up: login (OAuth loopback
 /// or manual token), then start/stop listening for live redemption events.
 /// </summary>
-public sealed class CompanionClient : IDisposable
+public sealed partial class CompanionClient : IDisposable
 {
     private readonly HttpClient _httpClient;
     private readonly bool _ownsHttpClient;
@@ -38,6 +38,8 @@ public sealed class CompanionClient : IDisposable
     // The token the listen loop that's running right now connected with, or null between loops.
     // Loops never overlap, so an event the stream raises comes from the loop using this token.
     private string? _listeningToken;
+    // Logins saved by this client, so a late report about an earlier one can tell it was replaced.
+    private int _loginCount;
 
     private int _logoutCount;
 
@@ -123,6 +125,7 @@ public sealed class CompanionClient : IDisposable
         _httpClient = httpClient ?? new HttpClient();
         _oauthClient = new LoopbackOAuthClient(_httpClient, botHost);
         _api = new CompanionApiClient(_httpClient, botHost, tokenStore);
+        _botActions = new BotActionsApiClient(_api);
         Events = new CompanionEventStream(_httpClient, botHost);
     }
 
@@ -231,19 +234,6 @@ public sealed class CompanionClient : IDisposable
     public Task<bool> ReportRedemptionProgressAsync(string redemptionId, CancellationToken cancellationToken = default)
         => _api.ReportRedemptionProgressAsync(redemptionId, cancellationToken);
 
-    /// <summary>Runs the loopback OAuth login flow (Option A) and saves the resulting token.</summary>
-    /// <param name="openBrowser">Opens the given login URL in the user's browser.</param>
-    /// <param name="cancellationToken">Cancels the login.</param>
-    /// <returns>A task that completes once the issued token has been saved.</returns>
-    public async Task LoginWithBrowserAsync(Func<Uri, Task> openBrowser, CancellationToken cancellationToken = default)
-    {
-        string token = await _oauthClient.LoginAsync(openBrowser, cancellationToken: cancellationToken).ConfigureAwait(false);
-        lock (_tokenStoreLock)
-        {
-            _tokenStore.Save(token);
-        }
-    }
-
     /// <summary>Saves a token the user pasted in from the dashboard's manual-token page (Option B).</summary>
     /// <param name="token">The bearer token the user pasted; must not be blank.</param>
     public void SetManualToken(string token)
@@ -255,8 +245,25 @@ public sealed class CompanionClient : IDisposable
 
         lock (_tokenStoreLock)
         {
+            SaveLogin(token, fromBrowser: false);
+        }
+    }
+
+    /// <summary>Saves a new login and counts it; call with the token store lock held.</summary>
+    /// <param name="token">The new login's token.</param>
+    /// <param name="fromBrowser">Whether a browser login issued it to this app, rather than the user pasting it.</param>
+    private void SaveLogin(string token, bool fromBrowser)
+    {
+        if (fromBrowser)
+        {
+            _tokenStore.SaveFromBrowserLogin(token);
+        }
+        else
+        {
             _tokenStore.Save(token);
         }
+
+        Interlocked.Increment(ref _loginCount);
     }
 
     /// <summary>
