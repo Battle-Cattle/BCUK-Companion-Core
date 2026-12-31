@@ -32,18 +32,18 @@ public sealed partial class CompanionClient
     /// joined with the saved login. Null when there isn't one.
     /// </summary>
     internal JoinedServer? LastJoinedServer =>
-        Volatile.Read(ref _joinedServer) is { } joined && joined.Token == CurrentToken() ? joined : null;
+        Volatile.Read(ref _joinedServer) is { } joined && joined.Login == CurrentLogin() ? joined : null;
 
     /// <summary>Records a server joined, unless the login that joined it has since been replaced.</summary>
     /// <param name="guildId">The server joined.</param>
-    /// <param name="token">The token of the login that joined it.</param>
-    internal void RememberJoin(string guildId, string? token)
+    /// <param name="login">The login the join was sent with.</param>
+    internal void RememberJoin(string guildId, SavedLogin login)
     {
         lock (_tokenStoreLock)
         {
-            if (token is not null && _tokenStore.Load() == token)
+            if (login.Token is not null && login == CurrentLogin())
             {
-                _joinedServer = new JoinedServer(guildId, token);
+                _joinedServer = new JoinedServer(guildId, login);
             }
         }
     }
@@ -52,13 +52,13 @@ public sealed partial class CompanionClient
     /// <param name="left">What <see cref="LastJoinedServer"/> returned before leaving.</param>
     internal void ForgetJoin(JoinedServer left) => Interlocked.CompareExchange(ref _joinedServer, null, left);
 
-    /// <summary>The saved token, or null when there's none.</summary>
-    /// <returns>The token.</returns>
-    internal string? CurrentToken()
+    /// <summary>The saved login. Saving the same token again is a new login.</summary>
+    /// <returns>Its token, null when there's none, with how many logins and logouts came before.</returns>
+    internal SavedLogin CurrentLogin()
     {
         lock (_tokenStoreLock)
         {
-            return _tokenStore.Load();
+            return new SavedLogin(_tokenStore.Load(), _loginCount, LogoutCount);
         }
     }
 
@@ -251,16 +251,22 @@ public sealed partial class CompanionClient
             subscribers, this, args, ex => Trace.TraceError("A RejectedLoginNotDiscarded subscriber threw: {0}", ex)));
     }
 
+    /// <summary>The saved login at one moment.</summary>
+    /// <param name="Token">Its token; null when there was none.</param>
+    /// <param name="Logins">How many logins had been saved.</param>
+    /// <param name="Logouts">How many logouts there had been.</param>
+    internal sealed record SavedLogin(string? Token, int Logins, int Logouts);
+
     /// <summary>A server joined. A class, so each join is distinct from earlier ones to the same server.</summary>
     /// <param name="guildId">The server.</param>
-    /// <param name="token">The token of the login that joined it.</param>
-    internal sealed class JoinedServer(string guildId, string token)
+    /// <param name="login">The login that joined it.</param>
+    internal sealed class JoinedServer(string guildId, SavedLogin login)
     {
         /// <summary>The server.</summary>
         public string GuildId { get; } = guildId;
 
-        /// <summary>The token of the login that joined it.</summary>
-        public string Token { get; } = token;
+        /// <summary>The login that joined it.</summary>
+        public SavedLogin Login { get; } = login;
     }
 
     /// <summary>The login a bot action was started with.</summary>
