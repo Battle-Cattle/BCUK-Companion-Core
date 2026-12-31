@@ -68,13 +68,41 @@ class ParseAndRender(unittest.TestCase):
         self.assertIn("Security architecture risk: none on the page", text)
         self.assertIn("No findings listed", text)
         self.assertIn("review is in_progress", text)
+        self.assertIn("full review): unknown (no Security architecture review on the page)", text)
 
-    def test_treats_a_renamed_or_missing_field_as_unreadable(self):
+    def test_gives_no_count_unless_the_assessment_is_complete_and_current(self):
+        for state, head in (("in_progress", HEAD), ("", HEAD), ("completed", NEWER), ("completed", None)):
+            stack = sample()
+            stack["reviewLifecycle"]["status"] = state
+            with self.subTest(state=state, head=head):
+                self.assertIn("full review): unknown (", self.render(stack, head))
+
+    def test_reports_a_bad_assessment_as_unread_and_keeps_the_other(self):
+        security, merge = "securityArchitectureReview", "mergeRisk"
+        changes = [
+            (security, "concerns list", lambda s: s[security].pop("concerns")),
+            (security, "architecture concern", lambda s: s[security]["concerns"][0].pop("severity")),
+            (security, "file list", lambda s: s[security]["concerns"][0].update(relatedPaths="src/A.cs")),
+            (security, "file list", lambda s: s[security]["concerns"][0].update(relatedPaths=[{"path": "a"}])),
+            (security, "unexpected shape", lambda s: s[security].update(risk="high")),
+            (merge, "Merge Risk level", lambda s: s[merge].update(level="severe")),
+            (merge, "Merge Risk driver", lambda s: s[merge].update(activeRiskDrivers=["text"])),
+        ]
+        for empty in ({}, [], False, ""):
+            changes.append((security, "Security architecture", lambda s, v=empty: s.update({security: v})))
+            changes.append((merge, "Merge Risk", lambda s, v=empty: s.update({merge: v})))
+        for part, reason, change in changes:
+            stack = sample()
+            change(stack)
+            with self.subTest(part=part, reason=reason, value=stack[part]):
+                text = self.render(stack)
+                self.assertRegex(text, f"could not read it: .*{reason}")
+                self.assertIn("Read what is missing by hand: https://", text)
+                self.assertIn("Login changes" if part == security else "Bind the issuer.", text)
+                self.assertEqual(part == security, "full review): unknown" in text)
+
+    def test_treats_a_page_without_a_commit_or_any_assessment_as_unreadable(self):
         changes = {
-            "concerns list": lambda s: s["securityArchitectureReview"].pop("concerns"),
-            "architecture concern": lambda s: s["securityArchitectureReview"]["concerns"][0].pop("severity"),
-            "Merge Risk level": lambda s: s["mergeRisk"].update(level="severe"),
-            "Merge Risk driver": lambda s: s["mergeRisk"].update(activeRiskDrivers=["text"]),
             "reviewed commit": lambda s: s.pop("artifact"),
             "risk assessment": lambda s: (s.pop("mergeRisk"), s.pop("securityArchitectureReview")),
         }
@@ -103,6 +131,13 @@ class Command(unittest.TestCase):
     def test_prints_the_findings(self):
         code, output = self.run_main(body(sample()).encode())
         self.assertEqual(0, code)
+        self.assertIn("Bind the issuer.", output)
+
+    def test_exits_1_when_one_assessment_is_unread(self):
+        stack = sample()
+        stack["mergeRisk"] = {}
+        code, output = self.run_main(body(stack).encode())
+        self.assertEqual(1, code)
         self.assertIn("Bind the issuer.", output)
 
     def test_never_reports_a_failed_request_as_no_findings(self):

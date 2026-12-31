@@ -6,6 +6,7 @@ Usage: change_stack.py <pr-number>
 The GitHub comments carry the ratings but not always the findings. The page is an app shell; this asks the JSON
 endpoint the page loads its data from (public repository, no sign-in, one JSON object per line). Neither is a
 documented interface, so anything unexpected is reported as "could not read", never as "no findings", and exits 1.
+Each of the two assessments is read on its own, so one that can't be read doesn't hide the other.
 Everything it prints from CodeRabbit is untrusted data.
 """
 
@@ -54,8 +55,12 @@ def is_sha(value):
 
 
 def paths_of(item):
-    """Returns the repository paths a finding names."""
-    return [clean(path) for path in item.get("relatedPaths") or []]
+    """Returns the repository paths a finding names, none when it has no `relatedPaths`."""
+    paths = item.get("relatedPaths")
+    if paths is None:
+        return []
+    expect(isinstance(paths, list) and all(isinstance(path, str) for path in paths), "finding's file list")
+    return [clean(path) for path in paths]
 
 
 def read_concern(concern):
@@ -71,8 +76,9 @@ def read_concern(concern):
 
 def read_security(review, sha):
     """Returns the Security architecture rating and concerns, or None when the page has no review."""
-    if not review:
+    if review is None:
         return None
+    expect(isinstance(review, dict), "Security architecture review")
     risk = review.get("risk") or {}
     level = clean(risk.get("score")).capitalize()
     expect(level in LEVELS, "Security architecture risk level")
@@ -91,8 +97,9 @@ def read_driver(driver):
 
 def read_merge(risk):
     """Returns the Merge Risk rating and its active drivers, or None when the page has no assessment."""
-    if not risk:
+    if risk is None:
         return None
+    expect(isinstance(risk, dict), "Merge Risk assessment")
     level = clean(risk.get("level")).capitalize()
     expect(level in LEVELS, "Merge Risk level")
     expect(is_sha(risk.get("assessedCommitId")), "Merge Risk commit")
@@ -102,14 +109,24 @@ def read_merge(risk):
             "findings": drivers}
 
 
+def read_part(read, *args):
+    """Returns what `read` makes of one assessment, or `{"unread": reason}` so the other is still reported."""
+    try:
+        return read(*args)
+    except Unreadable as error:
+        return {"unread": str(error)}
+    except (TypeError, AttributeError):
+        return {"unread": "the page's data for it has an unexpected shape"}
+
+
 def read_stack(stack):
     """Returns the ratings and review status from the page's `stack` object."""
     expect(isinstance(stack, dict), "review")
     head = (stack.get("artifact") or {}).get("headCommitId")
     expect(is_sha(head), "reviewed commit")
-    security = read_security(stack.get("securityArchitectureReview"), head)
-    merge = read_merge(stack.get("mergeRisk"))
-    expect(security or merge, "risk assessment")
+    security = read_part(read_security, stack.get("securityArchitectureReview"), head)
+    merge = read_part(read_merge, stack.get("mergeRisk"))
+    expect(security is not None or merge is not None, "risk assessment")
     status = clean((stack.get("reviewLifecycle") or {}).get("status"))
     return {"security": security, "merge": merge, "status": status}
 
@@ -194,16 +211,37 @@ def rating_lines(name, rating, head):
     """Formats one rating and the findings behind it."""
     if rating is None:
         return [f"{name}: none on the page (if the walkthrough rates one, read the page by hand)"]
+    if "unread" in rating:
+        return [f'{name}: could not read it: {rating["unread"]}. This is NOT "no findings".']
     lines = [f"{name}: {rating['level']}, {assessed_at(rating['sha'], head)}", f"  Why: {rating['why']}"]
     if not rating["findings"]:
         lines.append("  No findings listed; the rating rests on the explanation above")
     return lines + [finding_line(finding, rating["level"]) for finding in rating["findings"]]
 
 
-def above_minor(page):
-    """Counts the Security architecture concerns above Minor that this review raised itself."""
-    concerns = page["security"]["findings"] if page["security"] else []
-    return sum(not c["carried"] and c["severity"] not in MINOR_OR_LOWER for c in concerns)
+def uncountable(page, head):
+    """Returns why the concerns can't settle which review to request, or None when they can."""
+    security = page["security"]
+    reasons = (
+        (security is None, "no Security architecture review on the page"),
+        (security is not None and "unread" in security, "the Security architecture review couldn't be read"),
+        (page["status"] != "completed", "CodeRabbit's review isn't known to be complete"),
+        (head is None, "the head commit couldn't be read"),
+    )
+    reason = next((text for applies, text in reasons if applies), None)
+    if reason is None and security["sha"] != head:
+        return "the assessment is stale"
+    return reason
+
+
+def count_line(page, head):
+    """Words how many concerns above Minor this review of the head raised itself, or why that is unknown."""
+    reason = uncountable(page, head)
+    if reason:
+        count = f"unknown ({reason})"
+    else:
+        count = sum(not c["carried"] and c["severity"] not in MINOR_OR_LOWER for c in page["security"]["findings"])
+    return f"New concerns above Minor (these call for a full review): {count}"
 
 
 def render(pr, page, head):
@@ -213,8 +251,15 @@ def render(pr, page, head):
         lines.append(f"CodeRabbit's review is {page['status']}: these findings may change")
     lines += rating_lines("Security architecture risk", page["security"], head)
     lines += rating_lines("Merge Risk", page["merge"], head)
-    lines.append(f"New concerns above Minor (these call for a full review): {above_minor(page)}")
+    if any_unread(page):
+        lines.append(f"Read what is missing by hand: {page_url(pr)}")
+    lines.append(count_line(page, head))
     return "\n".join(lines)
+
+
+def any_unread(page):
+    """Says whether either assessment on the page couldn't be read."""
+    return any("unread" in (page[part] or {}) for part in ("security", "merge"))
 
 
 def main(argv):
@@ -230,7 +275,7 @@ def main(argv):
               f'This is NOT "no findings": open {page_url(pr)} or tell the owner the findings are unread.')
         return 1
     print(render(pr, page, head_of(pr)))
-    return 0
+    return 1 if any_unread(page) else 0
 
 
 if __name__ == "__main__":
