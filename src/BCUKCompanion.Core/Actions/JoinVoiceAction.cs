@@ -36,12 +36,12 @@ public sealed class JoinVoiceAction : BotAction
     /// <inheritdoc/>
     private protected override async Task RunAsync(CompanionClient client, CancellationToken cancellationToken)
     {
-        CompanionClient.SavedLogin login = client.CurrentLogin();
-        client.RequireLogin(login.Token);
+        string? token = client.CurrentToken();
+        client.RequireLogin(token);
         await client.JoinVoiceAsync(ChannelId, cancellationToken).ConfigureAwait(false);
         if (!string.IsNullOrWhiteSpace(GuildId))
         {
-            client.RememberJoin(GuildId, login);
+            client.RememberJoin(GuildId, token);
         }
     }
 }

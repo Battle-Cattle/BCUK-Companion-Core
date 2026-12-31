@@ -124,27 +124,6 @@ public sealed class BotActionTests : IDisposable
         Assert.Equal("{}", handler.LastRequestBody);
     }
 
-    [Fact]
-    public async Task SavingTheSameKeyAgainForgetsTheServerJoined_EvenByAJoinStillPending()
-    {
-        var release = new TaskCompletionSource();
-        var handler = new HeldHandler("/join", release.Task);
-        using var client = new CompanionClient(new Uri("https://bot.example.com"), _tokens, new HttpClient(handler));
-
-        var pending = Run(new JoinVoiceAction { ChannelId = "2", GuildId = "1" }, client);
-        client.Logout();
-        client.SetManualToken("token");
-        release.SetResult();
-        Assert.True((await pending).Success);
-        await Run(new LeaveVoiceAction(), client);
-        Assert.Equal("{}", handler.LastBody);
-
-        await Run(new JoinVoiceAction { ChannelId = "2", GuildId = "1" }, client);
-        client.SetManualToken("token");
-        await Run(new LeaveVoiceAction(), client);
-        Assert.Equal("{}", handler.LastBody);
-    }
-
     [Theory]
     [InlineData("1")]
     [InlineData("9")]

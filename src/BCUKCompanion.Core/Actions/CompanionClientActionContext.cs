@@ -44,7 +44,7 @@ public sealed class CompanionClientActionContext : IEventActionContext
         string? token = null;
         try
         {
-            token = client?.CurrentLogin().Token;
+            token = client?.CurrentToken();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
