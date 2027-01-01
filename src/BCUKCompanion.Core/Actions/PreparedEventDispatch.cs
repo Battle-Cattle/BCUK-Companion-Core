@@ -27,12 +27,12 @@ public sealed class PreparedEventDispatch
     private readonly Dictionary<int, string> _blocked = [];
 
     /// <summary>Creates a dispatch of the actions of <paramref name="mappings"/>. A loop can't span two mappings.</summary>
-    /// <param name="name">The reward title or command name the results are reported under.</param>
-    /// <param name="kind">The kind of the mappings.</param>
+    /// <param name="name">The reward title, command name or other name the results are reported under.</param>
+    /// <param name="kind">The kind of the mappings; null when the actions aren't a mapping's.</param>
     /// <param name="mappings">The actions to run, in order, one list per mapping.</param>
     /// <param name="context">The context they run with; null only when there are no actions.</param>
     internal PreparedEventDispatch(
-        string name, EventActionTriggerKind kind, IReadOnlyList<IReadOnlyList<IEventAction>> mappings, IEventActionContext? context)
+        string name, EventActionTriggerKind? kind, IReadOnlyList<IReadOnlyList<IEventAction>> mappings, IEventActionContext? context)
     {
         _name = name;
         var actions = new List<IEventAction>();
@@ -145,12 +145,17 @@ public sealed class PreparedEventDispatch
     }
 
     /// <summary>Notes in <see cref="_blocked"/> the actions a mapping of <paramref name="kind"/> mustn't run.</summary>
-    /// <param name="kind">The kind of the mappings.</param>
-    private void BlockRestrictedActions(EventActionTriggerKind kind)
+    /// <param name="kind">The kind of the mappings; null when the actions aren't a mapping's, and none are blocked.</param>
+    private void BlockRestrictedActions(EventActionTriggerKind? kind)
     {
+        if (kind is not { } mappingKind)
+        {
+            return;
+        }
+
         for (var i = 0; i < _actions.Count; i++)
         {
-            if (_actions[i] is ITriggerRestrictedAction restricted && restricted.GetTriggerError(kind) is { } error)
+            if (_actions[i] is ITriggerRestrictedAction restricted && restricted.GetTriggerError(mappingKind) is { } error)
             {
                 _blocked[i] = error;
             }
