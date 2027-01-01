@@ -13,6 +13,8 @@ internal sealed class ShortcutInputs(
     Action<string, string> showBalloon,
     Func<IHotkeyApi> createApi) : IDisposable
 {
+    private IReadOnlyList<string?> _problemsBeforeSuspend = [];
+
     // What was last registered, in the order of Hotkeys.Problems.
     private IReadOnlyList<ActionShortcut> _shortcuts = [];
 
@@ -64,6 +66,25 @@ internal sealed class ShortcutInputs(
             _shortcuts = [];
             return ex.Message;
         }
+    }
+
+    /// <summary>Releases every hotkey until <see cref="Resume"/>.</summary>
+    public void Suspend()
+    {
+        _problemsBeforeSuspend = Hotkeys?.Problems ?? [];
+        Hotkeys?.Suspend();
+    }
+
+    /// <summary>Registers the hotkeys again, with a balloon for any that worked before <see cref="Suspend"/> and no longer do.</summary>
+    public void Resume()
+    {
+        if (Hotkeys is not { } hotkeys)
+        {
+            return;
+        }
+
+        hotkeys.Resume();
+        ReportProblems(_shortcuts, hotkeys.Problems.Select((problem, i) => _problemsBeforeSuspend.ElementAtOrDefault(i) is null ? problem : null).ToList());
     }
 
     /// <summary>Why Windows didn't register a shortcut's keys.</summary>

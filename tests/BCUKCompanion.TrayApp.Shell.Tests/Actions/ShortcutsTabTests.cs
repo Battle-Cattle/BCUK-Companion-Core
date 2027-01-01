@@ -49,13 +49,16 @@ public sealed class ShortcutsTabTests : IDisposable
 
     private sealed class TestWindow : EventActionMappingsWindow<TestConfig>
     {
-        public TestWindow(TestStore store, TestConfig config, ShortcutAccess access)
+        private readonly TestConfig _config;
+
+        public TestWindow(TestStore store, TestConfig config, ShortcutAccess access, bool withTab = true)
             : base(store, config)
         {
+            _config = config;
             Shortcuts = access;
             var footer = BuildFooter();
             DockPanel.SetDock(footer, Dock.Bottom);
-            Content = new DockPanel { Children = { footer, BuildShortcutsTab() } };
+            Content = new DockPanel { Children = { footer, withTab ? BuildShortcutsTab() : new Grid() } };
             ShowTestResults = (report, caption) => Results.Add(caption);
         }
 
@@ -94,7 +97,7 @@ public sealed class ShortcutsTabTests : IDisposable
                 new KeyEventArgs(Keyboard.PrimaryDevice, source, 0, key) { RoutedEvent = routed ?? Keyboard.PreviewKeyDownEvent });
         }
 
-        protected override TestConfig BuildConfig() => new() { Mappings = Mappings.ToList() };
+        protected override TestConfig BuildConfig() => new() { Mappings = Mappings.ToList(), Shortcuts = [.. _config.Shortcuts] };
 
         protected override IEventActionContext BuildContext() => new EmptyContext();
     }
@@ -223,6 +226,66 @@ public sealed class ShortcutsTabTests : IDisposable
             window.Click("Edit Action");
 
             Assert.Equal(0, ((DelayAction)registered[0].Actions[0]).DelaySeconds);
+            window.Close();
+        });
+    }
+
+    [SkippableFact]
+    public void AnActionThatCannotBeCopiedIsNotEdited()
+    {
+        WindowsOnly.Skip();
+        WpfTest.Run(() =>
+        {
+            var edited = false;
+            var config = new TestConfig { Shortcuts = [new ActionShortcut("Lights", "F13", [new StubAction()])] };
+            var window = new TestWindow(store, config, Access()) { EditInPlace = _ => edited = true };
+            window.Show();
+            window.List.SelectedIndex = 0;
+            window.Actions.SelectedIndex = 0;
+
+            window.Click("Edit Action");
+
+            Assert.False(edited);
+            Assert.StartsWith("Couldn't edit:", window.Status);
+            window.Close();
+        });
+    }
+
+    [SkippableFact]
+    public void SaveIsDisabledWhileAShortcutIsTested()
+    {
+        WindowsOnly.Skip();
+        WpfTest.Run(() =>
+        {
+            var config = new TestConfig { Shortcuts = [new ActionShortcut("Lights", "F13", [new DelayAction { DelaySeconds = 30 }])] };
+            var window = new TestWindow(store, config, Access());
+            window.Show();
+            window.List.SelectedIndex = 0;
+
+            window.Click("Test");
+
+            Assert.False(WpfTest.Button(window, "Save").IsEnabled);
+            window.Close(); // Cancels the run.
+        });
+    }
+
+    [SkippableFact]
+    public void WithoutTheTab_TheAppsOwnShortcutsAreSaved()
+    {
+        WindowsOnly.Skip();
+        WpfTest.Run(async () =>
+        {
+            var config = Config();
+            var window = new TestWindow(store, config, Access(), withTab: false);
+            window.Show();
+            config.Shortcuts.Add(new ActionShortcut("Added by the app", "F14", []));
+            Assert.Equal(0, window.Remove(a => a is DelayAction));
+
+            window.Click("Save");
+            await WpfTest.WaitUntil(() => window.Status.StartsWith("Saved", StringComparison.Ordinal));
+
+            Assert.Equal(["Lights", "Added by the app"], store.Load().Shortcuts.Select(s => s.Name));
+            Assert.Empty(calls);
             window.Close();
         });
     }

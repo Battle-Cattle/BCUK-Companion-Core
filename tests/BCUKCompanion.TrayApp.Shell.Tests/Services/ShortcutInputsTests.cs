@@ -67,6 +67,44 @@ public class ShortcutInputsTests
     }
 
     [Fact]
+    public void ResumeReportsOnlyTheShortcutsLostWhileSuspended()
+    {
+        var options = new CompanionTrayAppOptions
+        {
+            LoadShortcuts = () => [new ActionShortcut("Lights", "F13", []), new ActionShortcut("Fan", "F14", [])],
+        };
+        api.Taken["F14"] = ShortcutHotkeys.AlreadyRegisteredError;
+        using var inputs = Inputs(options);
+        inputs.Start();
+        balloons.Clear();
+
+        inputs.Suspend();
+        Assert.Empty(api.Registered);
+        inputs.Resume();
+        Assert.Empty(balloons);
+
+        inputs.Suspend();
+        api.Taken["F13"] = ShortcutHotkeys.AlreadyRegisteredError;
+        inputs.Resume();
+
+        var balloon = Assert.Single(balloons);
+        Assert.Contains("Lights", balloon.Text);
+        Assert.DoesNotContain("Fan", balloon.Text);
+    }
+
+    [Fact]
+    public void SuspendAndResumeDoNothingWithoutShortcuts()
+    {
+        using var inputs = Inputs(new CompanionTrayAppOptions());
+
+        inputs.Suspend();
+        inputs.Resume();
+
+        Assert.Equal(0, apisCreated);
+        Assert.Empty(balloons);
+    }
+
+    [Fact]
     public void ADuplicatesWarningIsNotGivenForTheRegisteredShortcut()
     {
         var options = new CompanionTrayAppOptions

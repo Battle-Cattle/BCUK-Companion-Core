@@ -139,7 +139,7 @@ internal sealed partial class TrayAppController : IDisposable
         {
             var inputs = _shortcuts;
             ShortcutAccess.Current = _shortcutAccess = new ShortcutAccess(
-                inputs.Reload, () => inputs.Hotkeys?.Suspend(), () => inputs.Hotkeys?.Resume(), inputs.ProblemFor);
+                inputs.Reload, inputs.Suspend, inputs.Resume, inputs.ProblemFor);
         }
 
         updater?.ReportLastAttempt();

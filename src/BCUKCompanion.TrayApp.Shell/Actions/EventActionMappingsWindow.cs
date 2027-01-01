@@ -142,6 +142,7 @@ public abstract partial class EventActionMappingsWindow<TConfig> : Window where 
         label.SetBinding(TextBlock.TextProperty, new Binding { Converter = new MappingLabelConverter(suggestions.LabelFor) });
         MappingsList.ItemTemplate = new DataTemplate { VisualTree = label };
 
+        buttonsLockedByTest.Add(SaveButton);
         SaveButton.Click += async (_, _) => await OnSaveAsync().ConfigureAwait(true);
         ShowTestResults = (report, caption) => MessageBox.Show(this, report, caption);
         // Queued rather than run at once: a logout can come from the listen loop's thread.
@@ -292,7 +293,7 @@ public abstract partial class EventActionMappingsWindow<TConfig> : Window where 
         testButton.Click += async (_, _) => await OnTestAsync().ConfigureAwait(true);
 
         var actionButtons = mappingActions.Buttons;
-        buttonsLockedByTest.AddRange([SaveButton, addMappingButton, removeMappingButton, .. actionButtons, testButton]);
+        buttonsLockedByTest.AddRange([addMappingButton, removeMappingButton, .. actionButtons, testButton]);
 
         var actionButtonsPanel = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
         foreach (var button in actionButtons.Append(testButton))
@@ -506,7 +507,7 @@ public abstract partial class EventActionMappingsWindow<TConfig> : Window where 
 
     /// <summary>
     /// Removes every action matching <paramref name="shouldRemove"/> from every mapping — e.g. the
-    /// actions targeting a device that was just deleted — and from every shortcut, and returns how many were removed.
+    /// actions targeting a device that was just deleted — and from every shortcut on the Shortcuts tab, and returns how many were removed.
     /// </summary>
     /// <param name="shouldRemove">Returns true for each action to remove.</param>
     /// <returns>The number of actions removed across all mappings; 0 if none matched.</returns>
@@ -514,10 +515,10 @@ public abstract partial class EventActionMappingsWindow<TConfig> : Window where 
     {
         // Replacing a mapping drops it from the ListBox's selection; its index doesn't change.
         var selectedIndex = MappingsList.SelectedIndex;
-        var removedFromShortcuts = shortcutEditor.RemoveActions(shouldRemove);
+        var removedFromShortcuts = shortcutsTab is null ? 0 : shortcutEditor.RemoveActions(shouldRemove);
         if (removedFromShortcuts > 0)
         {
-            shortcutsTab?.Refresh();
+            shortcutsTab!.Refresh(); // Not null: actions are only removed from shortcuts when the tab exists.
         }
 
         var removedCount = editor.RemoveActions(shouldRemove);
