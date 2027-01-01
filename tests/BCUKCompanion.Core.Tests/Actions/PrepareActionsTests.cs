@@ -52,7 +52,8 @@ public class PrepareActionsTests
 
         // It fails only for want of a bot client, not because a command mapping mustn't run it.
         var failed = Assert.Single(result.ActionResults);
-        Assert.NotEqual(TriggerCommandAction.CommandLoopError, failed.ErrorMessage);
+        Assert.False(failed.Success);
+        Assert.Equal("This app hasn't connected bot actions to its login.", failed.ErrorMessage);
     }
 
     [Fact]
