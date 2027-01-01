@@ -831,6 +831,7 @@ public sealed class TrayAppControllerTests : IDisposable
             var options = new CompanionTrayAppOptions
             {
                 DataFolderName = folder.Name,
+                Permissions = [ApiPermissions.SfxPlay],
                 CreateEventActionDispatcher = () => new EventActionDispatcher(() => [], () => new EmptyContext()),
                 OnInputRunnerReady = callback => run = callback,
                 // A host that logs in to the new server at once, and lets an input arrive meanwhile.
