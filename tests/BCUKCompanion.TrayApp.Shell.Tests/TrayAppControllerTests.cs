@@ -800,6 +800,65 @@ public sealed class TrayAppControllerTests : IDisposable
         });
     }
 
+    [SkippableFact]
+    public void AnInputDuringAServerChange_NeverSendsTheNewLoginToTheOldServer()
+    {
+        WindowsOnly.Skip();
+        SaveToken("old-token");
+        var sent = new ConcurrentQueue<string>();
+        using var revoke = new ManualResetEventSlim();
+        bot.Respond = request =>
+        {
+            string path = request.RequestUri!.AbsolutePath;
+            if (path.EndsWith("/token/revoke", StringComparison.Ordinal))
+            {
+                // Held, so the old client isn't disposed while the input runs.
+                revoke.Wait(TimeSpan.FromSeconds(30));
+            }
+            else if (path.Contains("/sfx", StringComparison.Ordinal))
+            {
+                sent.Enqueue($"{request.RequestUri.Host} {request.Headers.Authorization}");
+                return RouteHttpHandler.Json("""{"ok":true}""");
+            }
+
+            return RouteHttpHandler.Json("{}", HttpStatusCode.ServiceUnavailable);
+        };
+        WpfTest.Run(async () =>
+        {
+            Func<string, IReadOnlyList<IEventAction>, Task>? run = null;
+            Task? input = null;
+            var changing = false;
+            var options = new CompanionTrayAppOptions
+            {
+                DataFolderName = folder.Name,
+                CreateEventActionDispatcher = () => new EventActionDispatcher(() => [], () => new EmptyContext()),
+                OnInputRunnerReady = callback => run = callback,
+                // A host that logs in to the new server at once, and lets an input arrive meanwhile.
+                OnClientReady = _ =>
+                {
+                    if (changing)
+                    {
+                        SaveToken("new-token");
+                        input = run!("Horn", [new PlaySfxAction { Command = "!horn" }]);
+                        Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.Background);
+                    }
+                },
+            };
+            using var controller = Controller(options);
+            controller.Start();
+            controller.ShowLoginWindow();
+            var login = Assert.IsType<BCUKCompanion.TrayApp.Views.LoginWindow>(controller.LoginWindow);
+
+            changing = true;
+            login.ServerHostBox.Text = "https://other.example";
+            WpfTest.Click(login.ChangeServerButton);
+            await input!;
+            revoke.Set();
+
+            Assert.Equal(["other.example Bearer new-token"], sent);
+        });
+    }
+
     private const string EventsOnlyKey =
         """{"ok":true,"permissions":["companion.events"],"expiresAt":"2027-01-01T00:00:00Z","servers":[]}""";
 
