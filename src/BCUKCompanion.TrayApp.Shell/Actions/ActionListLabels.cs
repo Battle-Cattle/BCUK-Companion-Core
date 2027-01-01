@@ -10,12 +10,12 @@ internal static class ActionListLabels
     /// <summary>Describes each action, indenting those inside a loop and flagging a loop marker with no partner.</summary>
     /// <param name="actions">The mapping's actions, in run order.</param>
     /// <param name="context">The context the descriptions are written with.</param>
-    /// <param name="triggerKind">The kind of mapping holding the actions.</param>
+    /// <param name="triggerKind">The kind of mapping holding the actions, or null when no mapping does.</param>
     /// <param name="unavailable">Why the login lacks a permission, or null when it doesn't; null to skip the check.</param>
     /// <returns>One label per action, in the same order.</returns>
     public static IReadOnlyList<string> For(
         IReadOnlyList<IEventAction> actions, IEventActionContext context,
-        EventActionTriggerKind triggerKind = EventActionTriggerKind.Reward, Func<string, string?>? unavailable = null)
+        EventActionTriggerKind? triggerKind = EventActionTriggerKind.Reward, Func<string, string?>? unavailable = null)
     {
         var loops = LoopStructure.Pair(actions);
         var labels = new List<string>(actions.Count);
@@ -53,12 +53,12 @@ internal static class ActionListLabels
 
     /// <summary>Why a mapping or the login can't run an action.</summary>
     /// <param name="action">The action.</param>
-    /// <param name="triggerKind">The kind of mapping holding it.</param>
+    /// <param name="triggerKind">The kind of mapping holding it, or null when no mapping does.</param>
     /// <param name="unavailable">Why the login lacks a permission, or null when it doesn't; null to skip the check.</param>
     /// <returns>The warning, or empty.</returns>
-    private static string BotWarning(IEventAction action, EventActionTriggerKind triggerKind, Func<string, string?>? unavailable)
+    private static string BotWarning(IEventAction action, EventActionTriggerKind? triggerKind, Func<string, string?>? unavailable)
     {
-        string? reason = (action as ITriggerRestrictedAction)?.GetTriggerError(triggerKind)
+        string? reason = (triggerKind is { } kind ? (action as ITriggerRestrictedAction)?.GetTriggerError(kind) : null)
             ?? (action is BotAction bot ? unavailable?.Invoke(bot.RequiredPermission) : null);
         return reason is null ? string.Empty : $" - unavailable: {reason}";
     }

@@ -101,6 +101,19 @@ public class ShortcutHotkeysTests
     }
 
     [Fact]
+    public void KeepsIdsWithinWindowsRange()
+    {
+        using var hotkeys = Hotkeys();
+        IReadOnlyList<ActionShortcut> shortcuts = [Shortcut("Lights", "F13")];
+
+        for (var i = 0; i <= 0xC000; i++)
+        {
+            hotkeys.Apply(shortcuts);
+            Assert.InRange(api.Registered.Keys.Single(), 0, 0xBFFF);
+        }
+    }
+
+    [Fact]
     public void HoldsNothingWhileSuspended()
     {
         using var hotkeys = Hotkeys();

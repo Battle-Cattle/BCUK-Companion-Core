@@ -46,4 +46,27 @@ public sealed class EventActionConfigSaverTests : IDisposable
         Assert.Equal("Save failed: Bad device", status);
         Assert.False(File.Exists(store.ConfigFilePath));
     }
+
+    [Theory]
+    [InlineData(null, "")]
+    [InlineData("no luck", ", but no luck")]
+    public async Task SaveAsync_AddsAWarningFromAfterTheSave(string? warning, string suffix)
+    {
+        var saver = new EventActionConfigSaver<TestConfig>(store);
+
+        string status = await saver.SaveAsync(() => new TestConfig(), () => warning);
+
+        Assert.Equal($"Saved to {store.ConfigFilePath}{suffix}", status);
+    }
+
+    [Fact]
+    public async Task SaveAsync_StillSaysItSavedWhenWhatFollowsFails()
+    {
+        var saver = new EventActionConfigSaver<TestConfig>(store);
+
+        string status = await saver.SaveAsync(() => new TestConfig(), () => throw new InvalidOperationException("Bad label"));
+
+        Assert.Equal($"Saved to {store.ConfigFilePath}, but Bad label", status);
+        Assert.True(File.Exists(store.ConfigFilePath));
+    }
 }

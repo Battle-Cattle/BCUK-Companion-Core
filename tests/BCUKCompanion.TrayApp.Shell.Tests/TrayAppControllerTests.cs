@@ -135,9 +135,20 @@ public sealed class TrayAppControllerTests : IDisposable
             Assert.True(controller.Start());
             Assert.Equal(BCUKCompanion.TrayApp.Services.ShortcutHotkeys.AlreadyRegisteredError, other.Register(0, keys));
 
+            // The Shortcuts tab's way in: suspending frees the keys for the window to record.
+            var access = BCUKCompanion.TrayApp.Actions.ShortcutAccess.Current;
+            Assert.NotNull(access);
+            access.Suspend();
+            Assert.Equal(0, other.Register(0, keys));
+            other.Unregister(0);
+            access.Resume();
+            Assert.Null(access.ProblemFor(keys));
+            Assert.Null(access.Reload());
+
             controller.Dispose();
 
             Assert.Equal(0, other.Register(0, keys));
+            Assert.Null(BCUKCompanion.TrayApp.Actions.ShortcutAccess.Current);
         });
     }
 

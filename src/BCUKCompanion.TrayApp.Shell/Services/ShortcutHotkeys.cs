@@ -8,13 +8,16 @@ internal sealed class ShortcutHotkeys : IDisposable
     /// <summary>Windows' error for a combination another program (or this one) already holds.</summary>
     internal const int AlreadyRegisteredError = 1409;
 
+    // Windows gives applications the ids 0x0000 to 0xBFFF.
+    private const int IdLimit = 0xC000;
+
     private readonly IHotkeyApi _api;
     private readonly Action<ActionShortcut> _pressed;
 
     // The registered hotkeys: each id's shortcut position in _shortcuts.
     private readonly Dictionary<int, int> _registered = [];
 
-    // Never reused, so a press still queued for a released hotkey can't match a later one.
+    // Reused only after every other id, so a press still queued for a released hotkey can't match a later one.
     private int _nextId;
 
     private IReadOnlyList<ActionShortcut> _shortcuts = [];
@@ -92,7 +95,8 @@ internal sealed class ShortcutHotkeys : IDisposable
         var error = _api.Register(_nextId, keys);
         if (error == 0)
         {
-            _registered.Add(_nextId++, index);
+            _registered.Add(_nextId, index);
+            _nextId = (_nextId + 1) % IdLimit;
             return null;
         }
 

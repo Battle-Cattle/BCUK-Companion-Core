@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
+using System.Windows.Input;
 using BCUKCompanion.Core;
 using BCUKCompanion.Core.Actions;
 using Binding = System.Windows.Data.Binding;
@@ -41,7 +42,8 @@ public abstract partial class EventActionMappingsWindow<TConfig> : Window where 
     private readonly EventActionConfigStore<TConfig> store;
     private readonly MappingTestRunner testRunner;
 
-    private readonly Button testButton = new() { Content = "Test", Width = 80 };
+    private readonly Button testButton = new() { Content = "Test", Width = 80, Margin = new Thickness(0, 0, 0, 4) };
+    private readonly ActionListPanel mappingActions;
 
     // Disabled during a test run, so what's being tested can't be changed or saved under it.
     private readonly List<Button> buttonsLockedByTest = [];
@@ -97,24 +99,17 @@ public abstract partial class EventActionMappingsWindow<TConfig> : Window where 
     /// <summary>Shows a test run's per-action results, given the report and the caption; tests replace it to read them.</summary>
     internal Action<string, string> ShowTestResults { get; set; }
 
+    /// <summary>The modifier keys held down; tests replace it, as they can't press real keys.</summary>
+    internal Func<ModifierKeys> HeldModifiers { get; set; } = () => Keyboard.Modifiers;
+
+    // The trigger kind of whatever the open Add/Edit Action dialog is for; null when none is open.
+    private Func<EventActionTriggerKind?>? dialogKind;
+
     /// <summary>The tray app's access to the bot, for the bot actions' editor and test runs; tests replace it.</summary>
     internal BotActionAccess? BotAccess { get; set; } = BotActionAccess.Current;
 
     /// <summary>The config the window opened with, for a subclass to read its integration-specific state from.</summary>
     protected TConfig InitialConfig { get; }
-
-    /// <summary>One row of <see cref="ActionsList"/>: an action and its description.</summary>
-    /// <param name="action">The action the row shows.</param>
-    /// <param name="display">The description shown for the action in the list.</param>
-    private sealed class ActionListItem(IEventAction action, string display)
-    {
-        /// <summary>The action the row shows.</summary>
-        public IEventAction Action { get; } = action;
-
-        /// <summary>The action's description, as shown in the list.</summary>
-        /// <returns>The description the row was created with.</returns>
-        public override string ToString() => display;
-    }
 
     /// <summary>Creates the window over <paramref name="config"/>; the subclass builds the layout (see <see cref="BuildMappingsTab"/> and <see cref="BuildFooter"/>).</summary>
     /// <param name="configStore">Where Save writes the config.</param>
@@ -135,10 +130,19 @@ public abstract partial class EventActionMappingsWindow<TConfig> : Window where 
         // CompanionClient (e.g. on a bot-host change) after this window is created.
         suggestions = new MappingNameSuggestions(editor, getCompanionClient);
 
+        mappingActions = new ActionListPanel(ActionsList, ActionsHost(
+            () => (MappingsList.SelectedItem as EventActionMapping)?.Actions,
+            "Select a mapping first.",
+            ReplaceSelectedActions,
+            () => (MappingsList.SelectedItem as EventActionMapping)?.TriggerKind));
+        shortcutEditor = new ShortcutListEditor(
+            config is IActionShortcutsConfig withShortcuts ? withShortcuts.Shortcuts : [], configStore.CopyAction);
+
         var label = new FrameworkElementFactory(typeof(TextBlock));
         label.SetBinding(TextBlock.TextProperty, new Binding { Converter = new MappingLabelConverter(suggestions.LabelFor) });
         MappingsList.ItemTemplate = new DataTemplate { VisualTree = label };
 
+        buttonsLockedByTest.Add(SaveButton);
         SaveButton.Click += async (_, _) => await OnSaveAsync().ConfigureAwait(true);
         ShowTestResults = (report, caption) => MessageBox.Show(this, report, caption);
         // Queued rather than run at once: a logout can come from the listen loop's thread.
@@ -182,12 +186,49 @@ public abstract partial class EventActionMappingsWindow<TConfig> : Window where 
     /// <returns>The replacement action, or null if the user cancelled the dialog.</returns>
     protected virtual IEventAction? ShowEditActionDialog(IEventAction existing) => ShowActionEditDialog(existing);
 
+    /// <summary>What an actions list needs from this window.</summary>
+    /// <param name="actions">The selected owner's actions, or null.</param>
+    /// <param name="selectFirst">What to say when nothing is selected.</param>
+    /// <param name="replace">Gives the owner new actions.</param>
+    /// <param name="kind">The owner's trigger kind, or null when it has none.</param>
+    /// <returns>The host.</returns>
+    private ActionListHost ActionsHost(
+        Func<IReadOnlyList<IEventAction>?> actions, string selectFirst, Action<List<IEventAction>> replace, Func<EventActionTriggerKind?> kind)
+    {
+        // The dialog methods are virtual and take no kind, so it's handed over in a field while one is open.
+        IEventAction? Dialog(Func<IEventAction?> show)
+        {
+            dialogKind = kind;
+            try
+            {
+                return show();
+            }
+            finally
+            {
+                dialogKind = null;
+            }
+        }
+
+        return new ActionListHost(
+            actions,
+            selectFirst,
+            replace,
+            () => Dialog(ShowAddActionDialog),
+            existing => Dialog(() => ShowEditActionDialog(existing)),
+            store.CopyAction,
+            list => ActionLabels(list, kind()),
+            () => testRun is not null,
+            () => HeldModifiers(),
+            text => StatusText.Text = text);
+    }
+
     /// <summary>Shows the Add/Edit Action dialog with this app's editors plus those for Core's built-in actions; returns the action, or null if cancelled.</summary>
     /// <param name="existing">The action to edit, or null to add a new one.</param>
     /// <returns>The action the dialog produced, or null if the user cancelled it.</returns>
     private IEventAction? ShowActionEditDialog(IEventAction? existing)
     {
-        var kind = (MappingsList.SelectedItem as EventActionMapping)?.TriggerKind;
+        // The Shortcuts tab's actions have no kind, even with a mapping selected on the other tab.
+        var kind = dialogKind?.Invoke();
         var botEditor = new BotActionEditor(BotAccess, kind ?? EventActionTriggerKind.Reward);
         List<EventActionEditor> editors =
             [.. CreateActionEditors(), new DelayActionEditor(), botEditor, new LoopStartActionEditor(), new LoopEndActionEditor()];
@@ -251,8 +292,8 @@ public abstract partial class EventActionMappingsWindow<TConfig> : Window where 
 
         testButton.Click += async (_, _) => await OnTestAsync().ConfigureAwait(true);
 
-        var actionButtons = BuildActionButtons();
-        buttonsLockedByTest.AddRange([SaveButton, addMappingButton, removeMappingButton, .. actionButtons, testButton]);
+        var actionButtons = mappingActions.Buttons;
+        buttonsLockedByTest.AddRange([addMappingButton, removeMappingButton, .. actionButtons, testButton]);
 
         var actionButtonsPanel = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
         foreach (var button in actionButtons.Append(testButton))
@@ -321,23 +362,21 @@ public abstract partial class EventActionMappingsWindow<TConfig> : Window where 
     }
 
     /// <summary>
-    /// Redraws the actions list if its labels changed, keeping the selection: logging in again while another window
+    /// Redraws the actions lists if their labels changed, keeping the selection: logging in again while another window
     /// is in front changes which bot actions are available.
     /// </summary>
     internal void RefreshActionWarnings()
     {
-        if (MappingsList.SelectedItem is EventActionMapping mapping
-            && !ActionLabels(mapping).SequenceEqual(ActionsList.Items.Cast<object>().Select(item => item.ToString())))
-        {
-            ShowChangedActions(mapping, SelectedActionIndices());
-        }
+        mappingActions.RefreshWarnings();
+        shortcutsTab?.RefreshWarnings();
     }
 
-    /// <summary>The labels of a mapping's actions, with their warnings.</summary>
-    /// <param name="mapping">The mapping.</param>
+    /// <summary>The labels of some actions, with their warnings.</summary>
+    /// <param name="actions">The actions.</param>
+    /// <param name="kind">The kind of mapping holding them, or null when no mapping does.</param>
     /// <returns>A label per action.</returns>
-    private IReadOnlyList<string> ActionLabels(EventActionMapping mapping) => ActionListLabels.For(
-        mapping.Actions, BuildContext(), mapping.TriggerKind, permission => BotAccess?.Unavailable(permission)?.Reason);
+    private IReadOnlyList<string> ActionLabels(IReadOnlyList<IEventAction> actions, EventActionTriggerKind? kind) => ActionListLabels.For(
+        actions, BuildContext(), kind, permission => BotAccess?.Unavailable(permission)?.Reason);
 
     /// <summary>Shows the suggestions, keeping whatever the user has typed in <see cref="RewardTitleCombo"/>.</summary>
     /// <param name="titles">The names to suggest.</param>
@@ -355,20 +394,7 @@ public abstract partial class EventActionMappingsWindow<TConfig> : Window where 
     }
 
     /// <summary>Shows the selected mapping's actions in <see cref="ActionsList"/>, or clears it when none is selected.</summary>
-    protected void RefreshActionsList()
-    {
-        var mapping = MappingsList.SelectedItem as EventActionMapping;
-        if (mapping is null)
-        {
-            ActionsList.ItemsSource = null;
-            return;
-        }
-
-        var labels = ActionLabels(mapping);
-        ActionsList.ItemsSource = mapping.Actions
-            .Select((a, i) => new ActionListItem(a, labels[i]))
-            .ToList();
-    }
+    protected void RefreshActionsList() => mappingActions.Refresh();
 
     /// <summary>Adds a mapping for the typed name and trigger kind, or selects the existing one for it.</summary>
     private void OnAddMapping()
@@ -409,14 +435,22 @@ public abstract partial class EventActionMappingsWindow<TConfig> : Window where 
     /// <returns>A task that completes once the results are shown; failures are reported in <see cref="StatusText"/>, not thrown.</returns>
     private async Task OnTestAsync()
     {
-        if (testRun is not null)
-        {
-            return;
-        }
-
         if (MappingsList.SelectedItem is not EventActionMapping mapping)
         {
             StatusText.Text = "Select a mapping to test.";
+            return;
+        }
+
+        await RunTestAsync(token => testRunner.RunAsync(mapping, token)).ConfigureAwait(true);
+    }
+
+    /// <summary>Runs a test, unless one is already running.</summary>
+    /// <param name="test">Starts the test run, which the token cancels.</param>
+    /// <returns>A task that completes once the results are shown.</returns>
+    private async Task RunTestAsync(Func<CancellationToken, Task<MappingTestOutcome>> test)
+    {
+        if (testRun is not null)
+        {
             return;
         }
 
@@ -426,7 +460,7 @@ public abstract partial class EventActionMappingsWindow<TConfig> : Window where 
         try
         {
             StatusText.Text = "Testing...";
-            MappingTestOutcome outcome = await testRunner.RunAsync(mapping, run.Token).ConfigureAwait(true);
+            MappingTestOutcome outcome = await test(run.Token).ConfigureAwait(true);
 
             // Not shown once the window has closed, which owns the results box.
             if (outcome.Report is not null && !run.IsCancellationRequested)
@@ -440,7 +474,8 @@ public abstract partial class EventActionMappingsWindow<TConfig> : Window where 
         {
             testRun = null;
             buttonsLockedByTest.ForEach(button => button.IsEnabled = true);
-            UpdateEditButton();
+            mappingActions.UpdateEditButton();
+            shortcutsTab?.UpdateEditButton();
         }
     }
 
@@ -460,23 +495,19 @@ public abstract partial class EventActionMappingsWindow<TConfig> : Window where 
         }
     }
 
-    /// <summary>
-    /// Re-selects the selected mapping's replacement after the editor changed its actions: WPF's
-    /// ListBox drops a replaced item from its selection, so without this the actions list would
-    /// empty after every action change.
-    /// </summary>
-    /// <param name="updated">The replacement from the editor, or null if the mapping was no longer in the list.</param>
-    private void KeepSelection(EventActionMapping? updated)
+    /// <summary>Gives the selected mapping new actions, keeping it selected.</summary>
+    /// <param name="actions">The actions, in run order.</param>
+    private void ReplaceSelectedActions(List<IEventAction> actions)
     {
-        if (updated is not null)
+        if (MappingsList.SelectedItem is EventActionMapping mapping)
         {
-            MappingsList.SelectedItem = updated;
+            ReplaceMappingActions(mapping, actions);
         }
     }
 
     /// <summary>
     /// Removes every action matching <paramref name="shouldRemove"/> from every mapping — e.g. the
-    /// actions targeting a device that was just deleted — and returns how many were removed.
+    /// actions targeting a device that was just deleted — and from every shortcut on the Shortcuts tab, and returns how many were removed.
     /// </summary>
     /// <param name="shouldRemove">Returns true for each action to remove.</param>
     /// <returns>The number of actions removed across all mappings; 0 if none matched.</returns>
@@ -484,13 +515,19 @@ public abstract partial class EventActionMappingsWindow<TConfig> : Window where 
     {
         // Replacing a mapping drops it from the ListBox's selection; its index doesn't change.
         var selectedIndex = MappingsList.SelectedIndex;
+        var removedFromShortcuts = shortcutsTab is null ? 0 : shortcutEditor.RemoveActions(shouldRemove);
+        if (removedFromShortcuts > 0)
+        {
+            shortcutsTab!.Refresh(); // Not null: actions are only removed from shortcuts when the tab exists.
+        }
+
         var removedCount = editor.RemoveActions(shouldRemove);
         if (removedCount > 0)
         {
             MappingsList.SelectedIndex = selectedIndex;
             RefreshActionsList();
         }
-        return removedCount;
+        return removedCount + removedFromShortcuts;
     }
 
     /// <summary>Saves <see cref="BuildConfig"/> to the config file off the UI thread, with the window disabled so nothing can change mid-save.</summary>
@@ -505,7 +542,7 @@ public abstract partial class EventActionMappingsWindow<TConfig> : Window where 
         StatusText.Text = "Saving...";
         try
         {
-            StatusText.Text = await saver.SaveAsync(BuildConfig).ConfigureAwait(true);
+            StatusText.Text = await saver.SaveAsync(BuildConfigToSave, ReloadShortcuts).ConfigureAwait(true);
         }
         finally
         {

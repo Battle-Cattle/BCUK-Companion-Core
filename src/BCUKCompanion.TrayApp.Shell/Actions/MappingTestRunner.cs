@@ -30,7 +30,22 @@ internal sealed class MappingTestRunner
     /// <param name="mapping">The mapping to test.</param>
     /// <param name="cancellationToken">Stops the run: the action running is cancelled if it can be, and no more are started.</param>
     /// <returns>A task whose result is the status and report to show; a failure or cancellation is reported in its status, never thrown.</returns>
-    public async Task<MappingTestOutcome> RunAsync(EventActionMapping mapping, CancellationToken cancellationToken = default)
+    public Task<MappingTestOutcome> RunAsync(EventActionMapping mapping, CancellationToken cancellationToken = default) =>
+        RunAsync(() => _dispatcher.PrepareMapping(mapping), cancellationToken);
+
+    /// <summary>Runs actions that aren't a mapping's now, e.g. a shortcut's, so no mapping restriction applies.</summary>
+    /// <param name="name">The name the results are reported under.</param>
+    /// <param name="actions">The actions to run, in order.</param>
+    /// <param name="cancellationToken">Stops the run, as for a mapping's.</param>
+    /// <returns>A task whose result is the status and report to show, as for a mapping's.</returns>
+    public Task<MappingTestOutcome> RunAsync(string name, IReadOnlyList<IEventAction> actions, CancellationToken cancellationToken = default) =>
+        RunAsync(() => _dispatcher.PrepareActions(name, actions), cancellationToken);
+
+    /// <summary>Runs what <paramref name="prepare"/> resolves and reports each action's result.</summary>
+    /// <param name="prepare">Resolves the actions to run.</param>
+    /// <param name="cancellationToken">Stops the run.</param>
+    /// <returns>A task whose result is the status and report to show.</returns>
+    private async Task<MappingTestOutcome> RunAsync(Func<PreparedEventDispatch> prepare, CancellationToken cancellationToken)
     {
         EventDispatchResult result;
         string report;
@@ -41,7 +56,7 @@ internal sealed class MappingTestRunner
             // mappings and context builders run outside EventActionDispatcher's own per-action
             // try/catch, and a subclass's Describe() override is equally unguarded) would
             // otherwise crash the process instead of just failing this one test run.
-            var prepared = _dispatcher.PrepareMapping(mapping);
+            var prepared = prepare();
 
             // Off the UI thread, as a live event runs: a long loop of actions that complete
             // synchronously would otherwise stop the window from closing, which cancels the run.
