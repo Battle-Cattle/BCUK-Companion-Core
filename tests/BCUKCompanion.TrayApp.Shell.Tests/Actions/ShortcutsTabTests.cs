@@ -340,6 +340,25 @@ public sealed class ShortcutsTabTests : IDisposable
     }
 
     [SkippableFact]
+    public void Test_AndTheList_ApplyNoMappingRestriction()
+    {
+        WindowsOnly.Skip();
+        WpfTest.Run(async () =>
+        {
+            var config = new TestConfig { Shortcuts = [new ActionShortcut("Lights", "F13", [new NeverInAMappingAction()])] };
+            var window = new TestWindow(store, config, Access());
+            window.Show();
+            window.List.SelectedIndex = 0;
+
+            window.Click("Test");
+            await WpfTest.WaitUntil(() => window.Results.Count > 0);
+
+            Assert.False(window.Says("unavailable"));
+            Assert.Equal("Test succeeded.", window.Status);
+        });
+    }
+
+    [SkippableFact]
     public void AConfigWithoutShortcutsCannotHaveTheTab()
     {
         WindowsOnly.Skip();

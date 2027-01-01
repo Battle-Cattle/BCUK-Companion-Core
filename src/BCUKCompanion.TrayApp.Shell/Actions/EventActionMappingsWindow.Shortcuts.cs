@@ -52,7 +52,7 @@ public abstract partial class EventActionMappingsWindow<TConfig>
     /// <param name="replace">Gives it new ones.</param>
     /// <returns>The host.</returns>
     private ActionListHost ShortcutActionsHost(Func<IReadOnlyList<IEventAction>?> actions, Action<List<IEventAction>> replace) =>
-        // A shortcut has no trigger kind; as a reward, no action is held back.
+        // A shortcut has no trigger kind, so no mapping restriction applies.
         EditingCopies(ActionsHost(actions, "Select a shortcut first.", replace, () => null));
 
     /// <summary><paramref name="host"/>, with the Edit Action dialog given a copy of the action, never the one held.</summary>
@@ -87,7 +87,7 @@ public abstract partial class EventActionMappingsWindow<TConfig>
             return Task.CompletedTask;
         }
 
-        return RunTestAsync(new EventActionMapping(draft.Name, draft.Actions.ToList()));
+        return RunTestAsync(token => testRunner.RunAsync(draft.Name, draft.Actions, token));
     }
 
     /// <summary>

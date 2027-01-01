@@ -156,6 +156,22 @@ public class ShortcutInputsTests
     }
 
     [Fact]
+    public void ABrieflyUnreadableFileIsReadAgain()
+    {
+        var failures = 2;
+        var options = new CompanionTrayAppOptions
+        {
+            LoadShortcuts = () => failures-- > 0 ? throw new IOException("File in use") : [new ActionShortcut("Lights", "F13", [])],
+        };
+        using var inputs = Inputs(options);
+
+        Assert.Null(inputs.Reload());
+
+        Assert.Equal(["F13"], api.Registered.Values);
+        Assert.Empty(balloons);
+    }
+
+    [Fact]
     public void SuspendAndResumeDoNothingWithoutShortcuts()
     {
         using var inputs = Inputs(new CompanionTrayAppOptions());

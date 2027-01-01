@@ -7,12 +7,19 @@ namespace BCUKCompanion.TrayApp.Services;
 /// <param name="runner">Runs what the inputs ask for.</param>
 /// <param name="showBalloon">Shows a tray balloon (title, text).</param>
 /// <param name="createApi">Creates the system hotkeys; only called for an app with shortcuts.</param>
+/// <param name="pause">Waits between attempts to load the shortcuts; null to block the thread.</param>
 internal sealed class ShortcutInputs(
     CompanionTrayAppOptions options,
     InputActionRunner runner,
     Action<string, string> showBalloon,
-    Func<IHotkeyApi> createApi) : IDisposable
+    Func<IHotkeyApi> createApi,
+    Action<TimeSpan>? pause = null) : IDisposable
 {
+    // A save can be followed by a brief lock on the file, e.g. a virus scanner's.
+    private const int LoadAttempts = 3;
+
+    private static readonly TimeSpan LoadRetryDelay = TimeSpan.FromMilliseconds(200);
+
     // The keys and problem of each shortcut that already didn't work when they were suspended.
     private HashSet<(string Keys, string? Problem)> _problemsBeforeSuspend = [];
 
@@ -56,7 +63,7 @@ internal sealed class ShortcutInputs(
 
         try
         {
-            var shortcuts = load();
+            var shortcuts = Load(load);
             Hotkeys ??= CreateHotkeys();
             Hotkeys.Apply(shortcuts);
             _shortcuts = shortcuts.ToList();
@@ -123,6 +130,24 @@ internal sealed class ShortcutInputs(
         if (Reload() is { } problem)
         {
             showBalloon("Couldn't set up keyboard shortcuts", problem);
+        }
+    }
+
+    /// <summary>Calls <paramref name="load"/>, again after a short wait when it throws, up to <see cref="LoadAttempts"/> times.</summary>
+    /// <param name="load">Loads the saved shortcuts.</param>
+    /// <returns>Them.</returns>
+    private IReadOnlyList<ActionShortcut> Load(Func<IReadOnlyList<ActionShortcut>> load)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                return load();
+            }
+            catch (Exception) when (attempt < LoadAttempts)
+            {
+                (pause ?? Thread.Sleep)(LoadRetryDelay);
+            }
         }
     }
 

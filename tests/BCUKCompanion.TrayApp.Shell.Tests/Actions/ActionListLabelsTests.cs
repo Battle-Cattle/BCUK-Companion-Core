@@ -36,4 +36,14 @@ public sealed class ActionListLabelsTests
             ["Trigger command hug", "Leave voice", "Delay 1s"],
             ActionListLabels.For(actions, new EmptyContext()));
     }
+
+    [Fact]
+    public void For_WithNoTriggerKind_AppliesNoTriggerRestriction()
+    {
+        IEventAction[] actions = [new NeverInAMappingAction(), new LeaveVoiceAction()];
+
+        Assert.Equal(
+            ["restricted", "Leave voice - unavailable: no voice"],
+            ActionListLabels.For(actions, new EmptyContext(), null, _ => "no voice"));
+    }
 }

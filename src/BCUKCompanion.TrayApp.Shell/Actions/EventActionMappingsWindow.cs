@@ -216,7 +216,7 @@ public abstract partial class EventActionMappingsWindow<TConfig> : Window where 
             () => Dialog(ShowAddActionDialog),
             existing => Dialog(() => ShowEditActionDialog(existing)),
             store.CopyAction,
-            list => ActionLabels(list, kind() ?? EventActionTriggerKind.Reward),
+            list => ActionLabels(list, kind()),
             () => testRun is not null,
             () => HeldModifiers(),
             text => StatusText.Text = text);
@@ -373,9 +373,9 @@ public abstract partial class EventActionMappingsWindow<TConfig> : Window where 
 
     /// <summary>The labels of some actions, with their warnings.</summary>
     /// <param name="actions">The actions.</param>
-    /// <param name="kind">The kind of mapping holding them.</param>
+    /// <param name="kind">The kind of mapping holding them, or null when no mapping does.</param>
     /// <returns>A label per action.</returns>
-    private IReadOnlyList<string> ActionLabels(IReadOnlyList<IEventAction> actions, EventActionTriggerKind kind) => ActionListLabels.For(
+    private IReadOnlyList<string> ActionLabels(IReadOnlyList<IEventAction> actions, EventActionTriggerKind? kind) => ActionListLabels.For(
         actions, BuildContext(), kind, permission => BotAccess?.Unavailable(permission)?.Reason);
 
     /// <summary>Shows the suggestions, keeping whatever the user has typed in <see cref="RewardTitleCombo"/>.</summary>
@@ -441,13 +441,13 @@ public abstract partial class EventActionMappingsWindow<TConfig> : Window where 
             return;
         }
 
-        await RunTestAsync(mapping).ConfigureAwait(true);
+        await RunTestAsync(token => testRunner.RunAsync(mapping, token)).ConfigureAwait(true);
     }
 
-    /// <summary>Runs a test of <paramref name="mapping"/>'s actions, unless one is already running.</summary>
-    /// <param name="mapping">The actions to run, under their name.</param>
+    /// <summary>Runs a test, unless one is already running.</summary>
+    /// <param name="test">Starts the test run, which the token cancels.</param>
     /// <returns>A task that completes once the results are shown.</returns>
-    private async Task RunTestAsync(EventActionMapping mapping)
+    private async Task RunTestAsync(Func<CancellationToken, Task<MappingTestOutcome>> test)
     {
         if (testRun is not null)
         {
@@ -460,7 +460,7 @@ public abstract partial class EventActionMappingsWindow<TConfig> : Window where 
         try
         {
             StatusText.Text = "Testing...";
-            MappingTestOutcome outcome = await testRunner.RunAsync(mapping, run.Token).ConfigureAwait(true);
+            MappingTestOutcome outcome = await test(run.Token).ConfigureAwait(true);
 
             // Not shown once the window has closed, which owns the results box.
             if (outcome.Report is not null && !run.IsCancellationRequested)

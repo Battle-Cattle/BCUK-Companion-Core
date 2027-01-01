@@ -93,7 +93,7 @@ public sealed class CompanionTrayAppOptions
 
     /// <summary>
     /// Loads the user's keyboard shortcuts, which then work whichever app has focus. Called on the UI thread at startup,
-    /// and again each time the Shortcuts tab saves, so it must read what was saved every time. Their actions run through <see cref="CreateEventActionDispatcher"/>, which must be set, and share
+    /// and again each time the Shortcuts tab saves, so it must read what was saved every time. If it throws, it is tried twice more before giving up. Their actions run through <see cref="CreateEventActionDispatcher"/>, which must be set, and share
     /// the events' device queues, so a long one (e.g. with a Delay action) can make an event waiting for the same device
     /// be skipped and refunded. A shortcut that can't be used, e.g. because another program has its keys, is
     /// reported in a balloon. Windows may not deliver shortcuts while an app running as administrator has focus,

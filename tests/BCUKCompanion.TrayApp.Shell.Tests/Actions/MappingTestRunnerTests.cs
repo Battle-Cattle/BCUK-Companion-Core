@@ -25,6 +25,19 @@ public sealed class MappingTestRunnerTests
     }
 
     [Fact]
+    public async Task ActionsThatArentAMappings_RunWithoutMappingRestrictions()
+    {
+        var mapping = new EventActionMapping("Lights", [new NeverInAMappingAction()]);
+        var runner = Runner(mapping);
+
+        MappingTestOutcome outcome = await runner.RunAsync(mapping.RewardTitle, mapping.Actions);
+
+        Assert.NotEqual("Test succeeded.", (await runner.RunAsync(mapping)).Status);
+        Assert.Equal("Test succeeded.", outcome.Status);
+        Assert.Equal("Test results: Lights", outcome.Caption);
+    }
+
+    [Fact]
     public async Task AFailedAction_IsReportedAndTheRunCompletesWithErrors()
     {
         var mapping = new EventActionMapping("Lights", [new StubAction(kind: "on"), new StubAction(succeeds: false, kind: "off")]);
