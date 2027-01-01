@@ -104,6 +104,19 @@ public sealed class EventActionDispatcher(
         => Bind(mapping.RewardTitle, mapping.TriggerKind, [mapping.Actions], null, null);
 
     /// <summary>
+    /// Resolves a list of actions that no bot event asked for, e.g. a keyboard shortcut's or another
+    /// input's, without running them. No mapping restriction applies (see <see cref="ITriggerRestrictedAction"/>),
+    /// and the actions get no <see cref="BotEventArgs"/>.
+    /// </summary>
+    /// <param name="name">The name the results are reported under.</param>
+    /// <param name="actions">The actions to run, in order.</param>
+    /// <param name="fallback">Services to offer after the app's context; null for none.</param>
+    /// <returns>The actions and the devices they use.</returns>
+    public PreparedEventDispatch PrepareActions(string name, IReadOnlyList<IEventAction> actions, IEventActionContext? fallback = null)
+        // A copy, so a later edit to the caller's list can't change what runs.
+        => Bind(name, null, [actions.ToList()], null, fallback);
+
+    /// <summary>
     /// The mappings an event selects (see <see cref="Prepare(BotEventArgs)"/>): those holding
     /// <paramref name="rewardId"/> plus same-name ones with no id, or, when none holds it, every
     /// mapping with the name.
@@ -135,13 +148,13 @@ public sealed class EventActionDispatcher(
 
     /// <summary>Pairs the actions of <paramref name="mappings"/> with the context they run in.</summary>
     /// <param name="name">The name the results are reported under.</param>
-    /// <param name="kind">The kind of the mappings.</param>
+    /// <param name="kind">The kind of the mappings; null when the actions aren't a mapping's.</param>
     /// <param name="mappings">The actions to run, one list per mapping.</param>
     /// <param name="botEvent">The event to expose to the actions; null for a test run.</param>
     /// <param name="fallback">Services to offer after the app's context; null for none.</param>
     /// <returns>The prepared dispatch; the context is only built when there are actions.</returns>
     private PreparedEventDispatch Bind(
-        string name, EventActionTriggerKind kind, IReadOnlyList<IReadOnlyList<IEventAction>> mappings, BotEventArgs? botEvent,
+        string name, EventActionTriggerKind? kind, IReadOnlyList<IReadOnlyList<IEventAction>> mappings, BotEventArgs? botEvent,
         IEventActionContext? fallback)
     {
         if (mappings.All(actions => actions.Count == 0))
