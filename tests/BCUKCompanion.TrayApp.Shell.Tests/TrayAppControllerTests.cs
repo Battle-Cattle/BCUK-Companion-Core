@@ -6,6 +6,7 @@ using BCUKCompanion.Core;
 using BCUKCompanion.Core.Actions;
 using BCUKCompanion.Core.Events;
 using BCUKCompanion.Core.Models;
+using BCUKCompanion.Core.Shortcuts;
 using BCUKCompanion.Core.Tokens;
 using BCUKCompanion.TrayApp.Updates;
 using Xunit;
@@ -114,6 +115,29 @@ public sealed class TrayAppControllerTests : IDisposable
 
             using var next = Controller();
             Assert.True(next.Start());
+        });
+    }
+
+    [SkippableFact]
+    public void Start_RegistersTheShortcuts_UntilDisposed()
+    {
+        WindowsOnly.Skip();
+        WpfTest.Run(() =>
+        {
+            var keys = new KeyCombination(KeyModifiers.Control | KeyModifiers.Alt | KeyModifiers.Shift | KeyModifiers.Windows, 0x86);
+            var options = new CompanionTrayAppOptions
+            {
+                DataFolderName = folder.Name,
+                LoadShortcuts = () => [new ActionShortcut("Lights", keys.ToString(), [])],
+            };
+            using var other = new BCUKCompanion.TrayApp.Services.Win32HotkeyApi();
+            var controller = Controller(options);
+            Assert.True(controller.Start());
+            Assert.Equal(BCUKCompanion.TrayApp.Services.ShortcutHotkeys.AlreadyRegisteredError, other.Register(0, keys));
+
+            controller.Dispose();
+
+            Assert.Equal(0, other.Register(0, keys));
         });
     }
 
@@ -748,6 +772,92 @@ public sealed class TrayAppControllerTests : IDisposable
             await leaving!;
 
             Assert.Equal("""{"guildId":"1"}""", leaveBody);
+        });
+    }
+
+    [SkippableFact]
+    public void TheNewClientIsInPlaceWhenTheHostIsGivenIt()
+    {
+        WindowsOnly.Skip();
+        WpfTest.Run(() =>
+        {
+            TrayAppController? controller = null;
+            var inPlace = new List<bool>();
+            var options = new CompanionTrayAppOptions
+            {
+                DataFolderName = folder.Name,
+                OnClientReady = client => inPlace.Add(ReferenceEquals(client, controller!.Client)),
+            };
+            using var started = controller = Controller(options);
+            started.Start();
+            started.ShowLoginWindow();
+            var login = Assert.IsType<BCUKCompanion.TrayApp.Views.LoginWindow>(started.LoginWindow);
+
+            login.ServerHostBox.Text = "https://bot.example.com/companion";
+            WpfTest.Click(login.ChangeServerButton);
+
+            Assert.Equal([true, true], inPlace);
+        });
+    }
+
+    [SkippableFact]
+    public void AnInputDuringAServerChange_NeverSendsTheNewLoginToTheOldServer()
+    {
+        WindowsOnly.Skip();
+        SaveToken("old-token");
+        var sent = new ConcurrentQueue<string>();
+        using var revoke = new ManualResetEventSlim();
+        bot.Respond = request =>
+        {
+            string path = request.RequestUri!.AbsolutePath;
+            if (path.EndsWith("/token/revoke", StringComparison.Ordinal))
+            {
+                // Held, so the old client isn't disposed while the input runs.
+                revoke.Wait(TimeSpan.FromSeconds(30));
+            }
+            else if (path.Contains("/sfx", StringComparison.Ordinal))
+            {
+                sent.Enqueue($"{request.RequestUri.Host} {request.Headers.Authorization}");
+                return RouteHttpHandler.Json("""{"ok":true}""");
+            }
+
+            return RouteHttpHandler.Json("{}", HttpStatusCode.ServiceUnavailable);
+        };
+        WpfTest.Run(async () =>
+        {
+            Func<string, IReadOnlyList<IEventAction>, Task>? run = null;
+            Task? input = null;
+            var changing = false;
+            var options = new CompanionTrayAppOptions
+            {
+                DataFolderName = folder.Name,
+                Permissions = [ApiPermissions.SfxPlay],
+                CreateEventActionDispatcher = () => new EventActionDispatcher(() => [], () => new EmptyContext()),
+                OnInputRunnerReady = callback => run = callback,
+                // A host that logs in to the new server at once, and lets an input arrive meanwhile.
+                OnClientReady = _ =>
+                {
+                    if (changing)
+                    {
+                        SaveToken("new-token");
+                        input = run!("Horn", [new PlaySfxAction { Command = "!horn" }]);
+                        Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.Background);
+                    }
+                },
+            };
+            using var controller = Controller(options);
+            controller.Start();
+            controller.ShowLoginWindow();
+            var login = Assert.IsType<BCUKCompanion.TrayApp.Views.LoginWindow>(controller.LoginWindow);
+
+            changing = true;
+            login.ServerHostBox.Text = "https://other.example";
+            WpfTest.Click(login.ChangeServerButton);
+            await input!;
+            revoke.Set();
+
+            Assert.True(!sent.IsEmpty, $"Nothing sent. {Balloon(controller)} | {string.Join(", ", bot.Paths)}");
+            Assert.Equal(["other.example Bearer new-token"], sent);
         });
     }
 

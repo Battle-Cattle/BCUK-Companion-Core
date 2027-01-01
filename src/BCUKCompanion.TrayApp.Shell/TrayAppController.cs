@@ -47,6 +47,7 @@ internal sealed partial class TrayAppController : IDisposable
     private CompanionClient _companionClient = null!; // set by Start(); null-checked in Dispose
     private TrayIconController _trayIcon = null!; // set by Start(); null-checked in ReportUnhandledError and Dispose
     private BotEventHandler _botEvents = null!; // set by Start()
+    private ShortcutInputs? _shortcuts; // set by Start()
     private LastActivityEventIds _lastActivityEventIds = null!; // set by Start()
     private LoginWindow? _loginWindow;
     private SettingsWindow? _settingsWindow;
@@ -113,8 +114,10 @@ internal sealed partial class TrayAppController : IDisposable
         _settings = AppSettings.Load();
         _lastActivityEventIds = new LastActivityEventIds(_settings);
         // Its balloons go through _trayIcon, which exists before any bot event can arrive.
+        var onUiThread = DispatcherScheduler.For(_environment.Dispatcher);
+        var deviceQueue = new DeviceEventScheduler();
         _botEvents = new BotEventHandler(
-            _options, DispatcherScheduler.For(_environment.Dispatcher), (title, text) => _trayIcon.ShowBalloon(title, text));
+            _options, onUiThread, (title, text) => _trayIcon.ShowBalloon(title, text), scheduler: deviceQueue);
         _botHost = new Uri(_settings.BotHost);
         _companionClient = CreateCompanionClient(_botHost);
         BotActionAccess.Current = _botAccess = new BotActionAccess(
@@ -128,6 +131,9 @@ internal sealed partial class TrayAppController : IDisposable
 
         _trayIcon = CreateTrayIcon(updater);
         InvokeOnTrayIconReady(showBalloon);
+        var inputRunner = new InputActionRunner(_options, onUiThread, showBalloon, deviceQueue, () => _companionClient);
+        _shortcuts = new ShortcutInputs(_options, inputRunner, showBalloon, () => new Win32HotkeyApi());
+        _shortcuts.Start();
 
         updater?.ReportLastAttempt();
         if (_options.Updates?.CheckOnLaunch == true)
@@ -425,6 +431,10 @@ internal sealed partial class TrayAppController : IDisposable
             client.KeepJoinedVoiceServer(replaced);
         }
 
+        // Before the host's callback too, which may log in and pump the dispatcher: an input arriving then must not
+        // pair the replaced client with the new login.
+        _companionClient = client;
+
         try
         {
             _options.OnClientReady?.Invoke(client);
@@ -591,7 +601,7 @@ internal sealed partial class TrayAppController : IDisposable
     internal void OnSubscriberFailed(object? sender, Exception ex) =>
         _ = _environment.Dispatcher.InvokeAsync(() => ReportUnhandledError(ex));
 
-    /// <summary>Disconnects, removes the tray icon and releases the single-instance lock.</summary>
+    /// <summary>Releases the shortcuts, disconnects, removes the tray icon and releases the single-instance lock.</summary>
     public void Dispose()
     {
         if (ReferenceEquals(BotActionAccess.Current, _botAccess))
@@ -599,6 +609,7 @@ internal sealed partial class TrayAppController : IDisposable
             BotActionAccess.Current = null;
         }
 
+        _shortcuts?.Dispose();
         _companionClient?.Dispose();
         _trayIcon?.Dispose();
         _singleInstanceMutex?.ReleaseMutex();
