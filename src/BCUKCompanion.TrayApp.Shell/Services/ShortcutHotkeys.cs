@@ -11,8 +11,11 @@ internal sealed class ShortcutHotkeys : IDisposable
     private readonly IHotkeyApi _api;
     private readonly Action<ActionShortcut> _pressed;
 
-    // By hotkey id: its shortcut's position in _shortcuts.
-    private readonly List<int> _registered = [];
+    // The registered hotkeys: each id's shortcut position in _shortcuts.
+    private readonly Dictionary<int, int> _registered = [];
+
+    // Never reused, so a press still queued for a released hotkey can't match a later one.
+    private int _nextId;
 
     private IReadOnlyList<ActionShortcut> _shortcuts = [];
     private IReadOnlyList<string?> _problems = [];
@@ -86,10 +89,10 @@ internal sealed class ShortcutHotkeys : IDisposable
     private string? RegisterOne(int index)
     {
         KeyCombination.TryParse(_shortcuts[index].Keys, out var keys);
-        var error = _api.Register(_registered.Count, keys);
+        var error = _api.Register(_nextId, keys);
         if (error == 0)
         {
-            _registered.Add(index);
+            _registered.Add(_nextId++, index);
             return null;
         }
 
@@ -101,7 +104,7 @@ internal sealed class ShortcutHotkeys : IDisposable
     /// <summary>Releases every registered hotkey.</summary>
     private void Release()
     {
-        for (var id = 0; id < _registered.Count; id++)
+        foreach (var id in _registered.Keys)
         {
             _api.Unregister(id);
         }
@@ -113,9 +116,9 @@ internal sealed class ShortcutHotkeys : IDisposable
     /// <param name="id">The hotkey's id.</param>
     private void OnPressed(int id)
     {
-        if (id >= 0 && id < _registered.Count)
+        if (_registered.TryGetValue(id, out var index))
         {
-            _pressed(_shortcuts[_registered[id]]);
+            _pressed(_shortcuts[index]);
         }
     }
 }

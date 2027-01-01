@@ -86,6 +86,21 @@ public class ShortcutHotkeysTests
     }
 
     [Fact]
+    public void IgnoresAPressQueuedBeforeTheShortcutsWereApplied()
+    {
+        using var hotkeys = Hotkeys();
+        hotkeys.Apply([Shortcut("a", "F13")]);
+        var released = Assert.Single(api.Registered.Keys);
+
+        hotkeys.Apply([Shortcut("b", "F14")]);
+        api.Press(released);
+
+        Assert.Empty(pressed);
+        api.Press(Assert.Single(api.Registered.Keys));
+        Assert.Equal(["b"], pressed);
+    }
+
+    [Fact]
     public void HoldsNothingWhileSuspended()
     {
         using var hotkeys = Hotkeys();

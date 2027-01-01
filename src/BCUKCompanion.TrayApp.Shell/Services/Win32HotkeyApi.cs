@@ -6,7 +6,8 @@ namespace BCUKCompanion.TrayApp.Services;
 
 /// <summary>
 /// <c>RegisterHotKey</c> on a message-only window, so presses arrive whichever app has focus. Create and
-/// use it on the UI thread.
+/// use it on the UI thread. Windows doesn't say who posted a hotkey message, so another program running as the
+/// user can post one and run a registered shortcut; such a program could as easily send the keys themselves.
 /// </summary>
 internal sealed class Win32HotkeyApi : NativeWindow, IHotkeyApi
 {
