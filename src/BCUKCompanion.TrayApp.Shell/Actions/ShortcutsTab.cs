@@ -29,7 +29,7 @@ internal sealed class ShortcutsTab
     private readonly Button _record = new() { Content = RecordText, Width = 110, Margin = new Thickness(0, 0, 8, 0) };
     private readonly CheckBox _enabled = new() { Content = "Enabled", Margin = new Thickness(0, 0, 0, 8) };
     private readonly TextBlock _problem = new() { Foreground = Brushes.Red, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8) };
-    private readonly StackPanel _details;
+    private readonly DockPanel _details;
 
     // The shortcut whose keys are being recorded; null when none is.
     private ShortcutDraft? _recording;
@@ -68,17 +68,15 @@ internal sealed class ShortcutsTab
         var remove = new Button { Content = "Remove Shortcut", Width = 110 };
         remove.Click += (_, _) => OnRemove();
 
-        var listPanel = new StackPanel
-        {
-            Margin = new Thickness(0, 12, 8, 12),
-            Width = 220,
-            Children =
-            {
+        // Docked, with each list filling what's left, so that a long one scrolls and the controls stay in view.
+        var listPanel = Fill(
+            [
                 new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8), Children = { add, remove } },
                 new TextBlock { Text = "Shortcuts" },
-                _shortcuts,
-            },
-        };
+            ],
+            _shortcuts);
+        listPanel.Margin = new Thickness(0, 12, 8, 12);
+        listPanel.Width = 220;
 
         var actionButtons = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
         testButton.Margin = new Thickness(0, 0, 0, 4);
@@ -87,11 +85,8 @@ internal sealed class ShortcutsTab
             actionButtons.Children.Add(button);
         }
 
-        _details = new StackPanel
-        {
-            Margin = new Thickness(8, 12, 0, 12),
-            Children =
-            {
+        _details = Fill(
+            [
                 new TextBlock { Text = "Name" },
                 _name,
                 new TextBlock { Text = "Keys" },
@@ -99,10 +94,10 @@ internal sealed class ShortcutsTab
                 _enabled,
                 _problem,
                 new TextBlock { Text = "Actions" },
-                _actions,
-                actionButtons,
-            },
-        };
+            ],
+            _actions,
+            actionButtons);
+        _details.Margin = new Thickness(8, 12, 0, 12);
 
         var split = new DockPanel();
         DockPanel.SetDock(listPanel, Dock.Left);
@@ -113,6 +108,30 @@ internal sealed class ShortcutsTab
         View = split;
         LockedByTest = [add, remove, _record, .. _actionPanel.Buttons, testButton];
         ShowSelected();
+    }
+
+    /// <summary>Stacks controls around one that takes the height left over.</summary>
+    /// <param name="above">The controls above it, top first.</param>
+    /// <param name="filling">The control that fills the rest.</param>
+    /// <param name="below">A control kept at the bottom; null for none.</param>
+    /// <returns>The panel.</returns>
+    private static DockPanel Fill(IReadOnlyList<UIElement> above, UIElement filling, UIElement? below = null)
+    {
+        var panel = new DockPanel();
+        foreach (var control in above)
+        {
+            DockPanel.SetDock(control, Dock.Top);
+            panel.Children.Add(control);
+        }
+
+        if (below is not null)
+        {
+            DockPanel.SetDock(below, Dock.Bottom);
+            panel.Children.Add(below);
+        }
+
+        panel.Children.Add(filling);
+        return panel;
     }
 
     /// <summary>The tab's content.</summary>

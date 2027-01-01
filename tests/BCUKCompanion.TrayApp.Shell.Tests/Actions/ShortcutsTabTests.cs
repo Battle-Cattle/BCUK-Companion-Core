@@ -359,6 +359,30 @@ public sealed class ShortcutsTabTests : IDisposable
     }
 
     [SkippableFact]
+    public void LongListsScrollAndLeaveTheButtonsInView()
+    {
+        WindowsOnly.Skip();
+        WpfTest.Run(() =>
+        {
+            var actions = Enumerable.Range(0, 100).Select(_ => (IEventAction)new DelayAction { DelaySeconds = 0 }).ToList();
+            var config = new TestConfig
+            {
+                Shortcuts = [.. Enumerable.Range(0, 100).Select(i => new ActionShortcut($"Shortcut {i}", "F13", actions))],
+            };
+            var window = new TestWindow(store, config, Access()) { Width = 800, Height = 600 };
+            window.Show();
+            window.List.SelectedIndex = 0;
+            window.UpdateLayout();
+
+            Assert.True(window.List.ActualHeight < window.ActualHeight);
+            var test = WpfTest.Button(window, "Test");
+            Assert.True(test.TransformToAncestor(window).Transform(new System.Windows.Point(0, test.ActualHeight)).Y <= window.ActualHeight);
+            window.Close();
+            return Task.CompletedTask;
+        });
+    }
+
+    [SkippableFact]
     public void AConfigWithoutShortcutsCannotHaveTheTab()
     {
         WindowsOnly.Skip();
