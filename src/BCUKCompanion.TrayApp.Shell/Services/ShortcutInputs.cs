@@ -13,7 +13,13 @@ internal sealed class ShortcutInputs(
     Action<string, string> showBalloon,
     Func<IHotkeyApi> createApi) : IDisposable
 {
-    private IReadOnlyList<string?> _problemsBeforeSuspend = [];
+    // The keys and problem of each shortcut that already didn't work when they were suspended.
+    private HashSet<(string Keys, string? Problem)> _problemsBeforeSuspend = [];
+
+    // Kept here too: a recording can start before a first successful load has created the hotkeys.
+    private bool _suspended;
+
+    private bool _loadFailed;
 
     // What was last registered, in the order of Hotkeys.Problems.
     private IReadOnlyList<ActionShortcut> _shortcuts = [];
@@ -33,10 +39,7 @@ internal sealed class ShortcutInputs(
             // Host-supplied callback — don't let it take down the shared tray process.
         }
 
-        if (Reload() is { } problem)
-        {
-            showBalloon("Couldn't set up keyboard shortcuts", problem);
-        }
+        ReloadOrReport();
     }
 
     /// <summary>
@@ -54,9 +57,10 @@ internal sealed class ShortcutInputs(
         try
         {
             var shortcuts = load();
-            Hotkeys ??= new ShortcutHotkeys(createApi(), Run);
+            Hotkeys ??= CreateHotkeys();
             Hotkeys.Apply(shortcuts);
             _shortcuts = shortcuts.ToList();
+            _loadFailed = false;
             ReportProblems(_shortcuts, Hotkeys.Problems);
             return null;
         }
@@ -64,6 +68,7 @@ internal sealed class ShortcutInputs(
         {
             Hotkeys?.Apply([]);
             _shortcuts = [];
+            _loadFailed = true;
             return ex.Message;
         }
     }
@@ -71,20 +76,33 @@ internal sealed class ShortcutInputs(
     /// <summary>Releases every hotkey until <see cref="Resume"/>.</summary>
     public void Suspend()
     {
-        _problemsBeforeSuspend = Hotkeys?.Problems ?? [];
+        if (!_suspended)
+        {
+            _problemsBeforeSuspend = _shortcuts.Zip(Hotkeys?.Problems ?? [], (shortcut, problem) => (shortcut.Keys, problem)).ToHashSet();
+        }
+
+        _suspended = true;
         Hotkeys?.Suspend();
     }
 
-    /// <summary>Registers the hotkeys again, with a balloon for any that worked before <see cref="Suspend"/> and no longer do.</summary>
+    /// <summary>
+    /// Registers the hotkeys again, with a balloon for any that worked before <see cref="Suspend"/> and no longer do.
+    /// If the last load failed, it loads them again.
+    /// </summary>
     public void Resume()
     {
-        if (Hotkeys is not { } hotkeys)
+        _suspended = false;
+        Hotkeys?.Resume();
+        if (_loadFailed)
         {
-            return;
+            ReloadOrReport();
         }
-
-        hotkeys.Resume();
-        ReportProblems(_shortcuts, hotkeys.Problems.Select((problem, i) => _problemsBeforeSuspend.ElementAtOrDefault(i) is null ? problem : null).ToList());
+        else if (Hotkeys is { } hotkeys)
+        {
+            ReportProblems(_shortcuts, _shortcuts
+                .Zip(hotkeys.Problems, (shortcut, problem) => _problemsBeforeSuspend.Contains((shortcut.Keys, problem)) ? null : problem)
+                .ToList());
+        }
     }
 
     /// <summary>Why Windows didn't register a shortcut's keys.</summary>
@@ -98,6 +116,28 @@ internal sealed class ShortcutInputs(
 
     /// <summary>Releases the shortcuts.</summary>
     public void Dispose() => Hotkeys?.Dispose();
+
+    /// <summary>Loads and registers the shortcuts, with a balloon when they can't be.</summary>
+    private void ReloadOrReport()
+    {
+        if (Reload() is { } problem)
+        {
+            showBalloon("Couldn't set up keyboard shortcuts", problem);
+        }
+    }
+
+    /// <summary>Creates the system hotkeys, released if a recording is under way.</summary>
+    /// <returns>Them, with nothing registered.</returns>
+    private ShortcutHotkeys CreateHotkeys()
+    {
+        var hotkeys = new ShortcutHotkeys(createApi(), Run);
+        if (_suspended)
+        {
+            hotkeys.Suspend();
+        }
+
+        return hotkeys;
+    }
 
     /// <summary>Runs a pressed shortcut's actions.</summary>
     /// <param name="shortcut">The shortcut pressed.</param>

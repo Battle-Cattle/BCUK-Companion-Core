@@ -93,6 +93,69 @@ public class ShortcutInputsTests
     }
 
     [Fact]
+    public void ResumeMatchesEarlierProblemsByKeys_NotByPosition()
+    {
+        List<ActionShortcut> saved = [new ActionShortcut("Lights", "F13", []), new ActionShortcut("Fan", "F14", [])];
+        api.Taken["F13"] = ShortcutHotkeys.AlreadyRegisteredError;
+        using var inputs = Inputs(new CompanionTrayAppOptions { LoadShortcuts = () => saved });
+        inputs.Start();
+        balloons.Clear();
+
+        inputs.Suspend();
+        inputs.Suspend();
+        saved = [new ActionShortcut("Fan", "F14", [])];
+        inputs.Reload();
+        api.Taken["F14"] = ShortcutHotkeys.AlreadyRegisteredError;
+        inputs.Resume();
+
+        Assert.Contains("Fan", Assert.Single(balloons).Text);
+    }
+
+    [Fact]
+    public void ARecordingStartedBeforeAnyHotkeysExistKeepsThemReleased()
+    {
+        var fail = true;
+        var options = new CompanionTrayAppOptions
+        {
+            LoadShortcuts = () => fail ? throw new InvalidOperationException("Broken file") : [new ActionShortcut("Lights", "F13", [])],
+        };
+        using var inputs = Inputs(options);
+        inputs.Start();
+
+        inputs.Suspend();
+        fail = false;
+        inputs.Reload();
+        Assert.Empty(api.Registered);
+
+        inputs.Resume();
+        Assert.Equal(["F13"], api.Registered.Values);
+    }
+
+    [Fact]
+    public void ResumeLoadsAgainAfterAFailedReload()
+    {
+        var fail = false;
+        var options = new CompanionTrayAppOptions
+        {
+            LoadShortcuts = () => fail ? throw new InvalidOperationException("File in use") : [new ActionShortcut("Lights", "F13", [])],
+        };
+        using var inputs = Inputs(options);
+        inputs.Start();
+        fail = true;
+        inputs.Reload();
+
+        inputs.Suspend();
+        inputs.Resume();
+        Assert.Equal([("Couldn't set up keyboard shortcuts", "File in use")], balloons);
+        Assert.Empty(api.Registered);
+
+        fail = false;
+        inputs.Suspend();
+        inputs.Resume();
+        Assert.Equal(["F13"], api.Registered.Values);
+    }
+
+    [Fact]
     public void SuspendAndResumeDoNothingWithoutShortcuts()
     {
         using var inputs = Inputs(new CompanionTrayAppOptions());
