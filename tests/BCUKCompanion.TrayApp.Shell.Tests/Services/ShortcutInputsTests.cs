@@ -35,6 +35,48 @@ public class ShortcutInputsTests
     private static EventActionDispatcher Dispatcher() => new(() => [], () => new EmptyContext());
 
     [Fact]
+    public void ReloadRegistersTheLatestShortcuts_AndNoneWhenTheyCannotBeLoaded()
+    {
+        List<ActionShortcut> saved = [new ActionShortcut("Lights", "F13", [])];
+        var fail = false;
+        var options = new CompanionTrayAppOptions
+        {
+            LoadShortcuts = () => fail ? throw new InvalidOperationException("Broken file") : saved,
+        };
+        api.Taken["F14"] = ShortcutHotkeys.AlreadyRegisteredError;
+        using var inputs = Inputs(options);
+        inputs.Start();
+        var f13 = new KeyCombination(KeyModifiers.None, 0x7C);
+        var f14 = new KeyCombination(KeyModifiers.None, 0x7D);
+        Assert.Null(inputs.ProblemFor(f14));
+
+        saved = [new ActionShortcut("Lights", "F14", [])];
+        Assert.Null(inputs.Reload());
+        Assert.Empty(api.Registered);
+        Assert.Contains("Another program", inputs.ProblemFor(f14));
+        Assert.Null(inputs.ProblemFor(f13));
+
+        saved = [new ActionShortcut("Lights", "F13", [])];
+        Assert.Null(inputs.Reload());
+        Assert.Equal(["F13"], api.Registered.Values);
+
+        fail = true;
+        Assert.Equal("Broken file", inputs.Reload());
+        Assert.Empty(api.Registered);
+        Assert.Equal(1, apisCreated);
+    }
+
+    [Fact]
+    public void ReloadDoesNothingForAnAppWithoutShortcuts()
+    {
+        using var inputs = Inputs(new CompanionTrayAppOptions());
+
+        Assert.Null(inputs.Reload());
+        Assert.Null(inputs.ProblemFor(new KeyCombination(KeyModifiers.None, 0x7C)));
+        Assert.Equal(0, apisCreated);
+    }
+
+    [Fact]
     public async Task APressRunsTheShortcutsActions()
     {
         var action = new StubAction();

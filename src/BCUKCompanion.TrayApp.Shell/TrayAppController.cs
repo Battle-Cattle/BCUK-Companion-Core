@@ -56,6 +56,7 @@ internal sealed partial class TrayAppController : IDisposable
     private bool _isStartingQuietly;
     /// <summary>What mappings windows use for bot actions; null until <see cref="Start"/>.</summary>
     private BotActionAccess? _botAccess;
+    private ShortcutAccess? _shortcutAccess;
 
     /// <summary>Creates the controller; nothing starts until <see cref="Start"/>.</summary>
     /// <param name="options">The host app's identity, integrations and update settings.</param>
@@ -134,6 +135,12 @@ internal sealed partial class TrayAppController : IDisposable
         var inputRunner = new InputActionRunner(_options, onUiThread, showBalloon, deviceQueue, () => _companionClient);
         _shortcuts = new ShortcutInputs(_options, inputRunner, showBalloon, () => new Win32HotkeyApi());
         _shortcuts.Start();
+        if (_options.LoadShortcuts is not null)
+        {
+            var inputs = _shortcuts;
+            ShortcutAccess.Current = _shortcutAccess = new ShortcutAccess(
+                inputs.Reload, () => inputs.Hotkeys?.Suspend(), () => inputs.Hotkeys?.Resume(), inputs.ProblemFor);
+        }
 
         updater?.ReportLastAttempt();
         if (_options.Updates?.CheckOnLaunch == true)
@@ -607,6 +614,11 @@ internal sealed partial class TrayAppController : IDisposable
         if (ReferenceEquals(BotActionAccess.Current, _botAccess))
         {
             BotActionAccess.Current = null;
+        }
+
+        if (ReferenceEquals(ShortcutAccess.Current, _shortcutAccess))
+        {
+            ShortcutAccess.Current = null;
         }
 
         _shortcuts?.Dispose();

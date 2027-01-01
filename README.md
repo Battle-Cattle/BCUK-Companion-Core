@@ -227,6 +227,16 @@ validates each built action against `BuildContext()`. `BuildFooter()` gives
 the standard status-text-plus-Save bar, and `RemoveActions(predicate)` strips
 actions from every mapping (e.g. those targeting a deleted device).
 
+For keyboard shortcuts, set `LoadShortcuts` in `CompanionTrayAppOptions`
+(e.g. `() => store.Load().Shortcuts`), make the config implement
+`IActionShortcutsConfig` as well (`List<ActionShortcut> Shortcuts`), and add
+`BuildShortcutsTab()` to the window. The window saves the list itself, so
+`BuildConfig()` doesn't need to, and registers the shortcuts again on Save.
+A combination another program holds is flagged on the shortcut after saving.
+Shortcuts may not work while a game or other app running as administrator has
+focus (unless the companion runs as administrator too), and some games and
+anti-cheat tools block them.
+
 Persist the config with a subclass of `EventActionConfigStore<TConfig>`;
 override `CreateWhenMissing()` to seed a first run's config, and
 `OnLoaded(config)` to drop entries a hand-edited file left invalid.

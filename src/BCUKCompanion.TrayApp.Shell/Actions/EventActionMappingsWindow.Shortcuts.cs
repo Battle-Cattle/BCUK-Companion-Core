@@ -1,0 +1,91 @@
+using System.Windows;
+using BCUKCompanion.Core.Actions;
+using Button = System.Windows.Controls.Button;
+
+namespace BCUKCompanion.TrayApp.Actions;
+
+// The Shortcuts tab, for apps whose config also implements IActionShortcutsConfig.
+public abstract partial class EventActionMappingsWindow<TConfig>
+{
+    private readonly ShortcutListEditor shortcutEditor;
+    private ShortcutsTab? shortcutsTab;
+
+    /// <summary>The tray app's registered shortcuts; tests replace it before building the tab.</summary>
+    internal ShortcutAccess? Shortcuts { get; set; } = ShortcutAccess.Current;
+
+    /// <summary>The Shortcuts tab once built; tests reach its seams through it.</summary>
+    internal ShortcutsTab? ShortcutsPanel => shortcutsTab;
+
+    /// <summary>
+    /// Builds the Shortcuts tab: add, edit and remove keyboard shortcuts, record their keys, switch each on or off and
+    /// test it. Saving writes them into the config from <see cref="BuildConfig"/> and registers them at once, loading
+    /// them again with <see cref="CompanionTrayAppOptions.LoadShortcuts"/>, which the app must set.
+    /// </summary>
+    /// <returns>The tab's content. Call it once.</returns>
+    /// <exception cref="InvalidOperationException">The config doesn't implement <see cref="IActionShortcutsConfig"/>.</exception>
+    protected UIElement BuildShortcutsTab()
+    {
+        if (InitialConfig is not IActionShortcutsConfig)
+        {
+            throw new InvalidOperationException($"{typeof(TConfig).Name} must implement {nameof(IActionShortcutsConfig)} to have shortcuts.");
+        }
+
+        var test = new Button { Content = "Test", Width = 80 };
+        test.Click += async (_, _) => await OnTestShortcutAsync().ConfigureAwait(true);
+        shortcutsTab = new ShortcutsTab(shortcutEditor, ShortcutActionsHost, test, () => Shortcuts, text => StatusText.Text = text);
+        buttonsLockedByTest.AddRange(shortcutsTab.LockedByTest);
+        Closed += (_, _) => shortcutsTab.StopRecording();
+        return shortcutsTab.View;
+    }
+
+    /// <summary>What the Shortcuts tab's actions list needs.</summary>
+    /// <param name="actions">The selected shortcut's actions.</param>
+    /// <param name="replace">Gives it new ones.</param>
+    /// <returns>The host.</returns>
+    private ActionListHost ShortcutActionsHost(Func<IReadOnlyList<IEventAction>?> actions, Action<List<IEventAction>> replace) =>
+        // A shortcut has no trigger kind; as a reward, no action is held back.
+        ActionsHost(actions, "Select a shortcut first.", replace, () => null);
+
+    /// <summary>Runs the selected shortcut's actions now, saved or not.</summary>
+    /// <returns>A task that completes once the results are shown.</returns>
+    private Task OnTestShortcutAsync()
+    {
+        if (shortcutsTab?.Selected is not { } draft)
+        {
+            StatusText.Text = "Select a shortcut to test.";
+            return Task.CompletedTask;
+        }
+
+        return RunTestAsync(new EventActionMapping(draft.Name, draft.Actions.ToList()));
+    }
+
+    /// <summary>The config to save: <see cref="BuildConfig"/>'s, with the shortcuts filled in when it holds any.</summary>
+    /// <returns>The config.</returns>
+    private TConfig BuildConfigToSave()
+    {
+        var config = BuildConfig();
+        if (config is IActionShortcutsConfig withShortcuts)
+        {
+            // Taken before clearing, in case the config shares its list with the one the window opened with.
+            var shortcuts = shortcutEditor.ToShortcuts();
+            withShortcuts.Shortcuts.Clear();
+            withShortcuts.Shortcuts.AddRange(shortcuts);
+        }
+
+        return config;
+    }
+
+    /// <summary>Registers the shortcuts just saved, for a window with the tab.</summary>
+    /// <returns>Why it couldn't, or null.</returns>
+    private string? ReloadShortcuts()
+    {
+        if (shortcutsTab is null)
+        {
+            return null;
+        }
+
+        var problem = Shortcuts?.Reload();
+        shortcutsTab.Refresh();
+        return problem;
+    }
+}

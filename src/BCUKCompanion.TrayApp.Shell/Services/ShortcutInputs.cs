@@ -13,6 +13,9 @@ internal sealed class ShortcutInputs(
     Action<string, string> showBalloon,
     Func<IHotkeyApi> createApi) : IDisposable
 {
+    // What was last registered, in the order of Hotkeys.Problems.
+    private IReadOnlyList<ActionShortcut> _shortcuts = [];
+
     /// <summary>The registered shortcuts; null until <see cref="Start"/>, and for an app without any.</summary>
     public ShortcutHotkeys? Hotkeys { get; private set; }
 
@@ -28,23 +31,49 @@ internal sealed class ShortcutInputs(
             // Host-supplied callback — don't let it take down the shared tray process.
         }
 
+        if (Reload() is { } problem)
+        {
+            showBalloon("Couldn't set up keyboard shortcuts", problem);
+        }
+    }
+
+    /// <summary>
+    /// Loads the shortcuts again and registers them, with a balloon for any that can't be used. When they can't be
+    /// loaded, none stays registered, so a removed or changed one can't still run.
+    /// </summary>
+    /// <returns>Why they couldn't be set up, or null.</returns>
+    public string? Reload()
+    {
         if (options.LoadShortcuts is not { } load)
         {
-            return;
+            return null;
         }
 
         try
         {
             var shortcuts = load();
-            Hotkeys = new ShortcutHotkeys(createApi(), Run);
+            Hotkeys ??= new ShortcutHotkeys(createApi(), Run);
             Hotkeys.Apply(shortcuts);
-            ReportProblems(shortcuts, Hotkeys.Problems);
+            _shortcuts = shortcuts.ToList();
+            ReportProblems(_shortcuts, Hotkeys.Problems);
+            return null;
         }
         catch (Exception ex)
         {
-            showBalloon("Couldn't set up keyboard shortcuts", ex.Message);
+            Hotkeys?.Apply([]);
+            _shortcuts = [];
+            return ex.Message;
         }
     }
+
+    /// <summary>Why Windows didn't register a shortcut's keys.</summary>
+    /// <param name="keys">The combination.</param>
+    /// <returns>The reason, or null when no enabled shortcut with those keys has a problem.</returns>
+    public string? ProblemFor(KeyCombination keys) => _shortcuts
+        .Zip(Hotkeys?.Problems ?? [])
+        .Where(pair => pair.First.Enabled && KeyCombination.TryParse(pair.First.Keys, out var other) && other == keys)
+        .Select(pair => pair.Second)
+        .FirstOrDefault(problem => problem is not null);
 
     /// <summary>Releases the shortcuts.</summary>
     public void Dispose() => Hotkeys?.Dispose();

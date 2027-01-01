@@ -24,14 +24,16 @@ internal sealed class EventActionConfigSaver<TConfig>
     /// either step is reported in the returned status, never thrown.
     /// </summary>
     /// <param name="buildConfig">Snapshots the config to save; called once, before this method first yields.</param>
+    /// <param name="saved">Called on the calling thread once written; returns a warning to add to the status, or null.</param>
     /// <returns>A task whose result is the status line: where the config was saved, or why saving failed.</returns>
-    public async Task<string> SaveAsync(Func<TConfig> buildConfig)
+    public async Task<string> SaveAsync(Func<TConfig> buildConfig, Func<string?>? saved = null)
     {
         try
         {
             var config = buildConfig();
             await Task.Run(() => _configStore.Save(config)).ConfigureAwait(true);
-            return $"Saved to {_configStore.ConfigFilePath}";
+            var status = $"Saved to {_configStore.ConfigFilePath}";
+            return saved?.Invoke() is { } warning ? $"{status}, but {warning}" : status;
         }
         catch (Exception ex)
         {
