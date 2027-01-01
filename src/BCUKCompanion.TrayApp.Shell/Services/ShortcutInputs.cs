@@ -68,12 +68,12 @@ internal sealed class ShortcutInputs(
 
     /// <summary>Why Windows didn't register a shortcut's keys.</summary>
     /// <param name="keys">The combination.</param>
-    /// <returns>The reason, or null when no enabled shortcut with those keys has a problem.</returns>
+    /// <returns>The reason, or null when the enabled shortcut that has those keys has no problem.</returns>
     public string? ProblemFor(KeyCombination keys) => _shortcuts
         .Zip(Hotkeys?.Problems ?? [])
-        .Where(pair => pair.First.Enabled && KeyCombination.TryParse(pair.First.Keys, out var other) && other == keys)
-        .Select(pair => pair.Second)
-        .FirstOrDefault(problem => problem is not null);
+        // The first one is the one registered; a later one's "already used" problem is the editor's to show.
+        .FirstOrDefault(pair => pair.First.Enabled && KeyCombination.TryParse(pair.First.Keys, out var other) && other == keys)
+        .Second;
 
     /// <summary>Releases the shortcuts.</summary>
     public void Dispose() => Hotkeys?.Dispose();

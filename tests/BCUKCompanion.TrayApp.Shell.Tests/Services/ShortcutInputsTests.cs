@@ -67,6 +67,19 @@ public class ShortcutInputsTests
     }
 
     [Fact]
+    public void ADuplicatesWarningIsNotGivenForTheRegisteredShortcut()
+    {
+        var options = new CompanionTrayAppOptions
+        {
+            LoadShortcuts = () => [new ActionShortcut("First", "F13", []), new ActionShortcut("Second", "F13", [])],
+        };
+        using var inputs = Inputs(options);
+        inputs.Start();
+
+        Assert.Null(inputs.ProblemFor(new KeyCombination(KeyModifiers.None, 0x7C)));
+    }
+
+    [Fact]
     public void ReloadDoesNothingForAnAppWithoutShortcuts()
     {
         using var inputs = Inputs(new CompanionTrayAppOptions());

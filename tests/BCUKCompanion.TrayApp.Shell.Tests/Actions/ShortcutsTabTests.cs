@@ -61,6 +61,15 @@ public sealed class ShortcutsTabTests : IDisposable
 
         public List<string> Results { get; } = [];
 
+        public Action<IEventAction>? EditInPlace { get; set; }
+
+        // Stands in for an app's editor that changes the action it's given.
+        protected override IEventAction? ShowEditActionDialog(IEventAction existing)
+        {
+            EditInPlace?.Invoke(existing);
+            return existing;
+        }
+
         public string Status => StatusText.Text;
 
         public int Remove(Func<IEventAction, bool> shouldRemove) => RemoveActions(shouldRemove);
@@ -188,6 +197,37 @@ public sealed class ShortcutsTabTests : IDisposable
     }
 
     [SkippableFact]
+    public void AnUnsavedInPlaceEditDoesNotReachWhatWasRegisteredOnSave()
+    {
+        WindowsOnly.Skip();
+        WpfTest.Run(async () =>
+        {
+            // Holds what a reload registers, as the tray app and any waiting run do.
+            List<ActionShortcut> registered = [];
+            var access = new ShortcutAccess(
+                () =>
+                {
+                    registered = store.Load().Shortcuts;
+                    return null;
+                },
+                () => { },
+                () => { },
+                _ => null);
+            var window = new TestWindow(store, Config(), access) { EditInPlace = a => ((DelayAction)a).DelaySeconds = 9 };
+            window.Show();
+            window.Click("Save");
+            await WpfTest.WaitUntil(() => window.Status.StartsWith("Saved", StringComparison.Ordinal));
+            window.List.SelectedIndex = 0;
+            window.Actions.SelectedIndex = 0;
+
+            window.Click("Edit Action");
+
+            Assert.Equal(0, ((DelayAction)registered[0].Actions[0]).DelaySeconds);
+            window.Close();
+        });
+    }
+
+    [SkippableFact]
     public void Test_RunsTheSelectedShortcut_AndRemoveShortcutRemovesIt()
     {
         WindowsOnly.Skip();
@@ -212,6 +252,27 @@ public sealed class ShortcutsTabTests : IDisposable
             await WpfTest.WaitUntil(() => window.Status.EndsWith("but no luck", StringComparison.Ordinal));
             Assert.Empty(store.Load().Shortcuts);
             window.Close();
+        });
+    }
+
+    [SkippableFact]
+    public void AWindowCreatedBeforeTheShortcutsAreSetUpStillReachesThem()
+    {
+        WindowsOnly.Skip();
+        WpfTest.Run(() =>
+        {
+            var window = new MappingsOnlyWindow(new MappingsOnlyStore($"BCUKCompanion.TrayApp.Shell.Tests.{Guid.NewGuid():N}"));
+            var access = Access();
+
+            ShortcutAccess.Current = access;
+            try
+            {
+                Assert.Same(access, window.Shortcuts);
+            }
+            finally
+            {
+                ShortcutAccess.Current = null;
+            }
         });
     }
 

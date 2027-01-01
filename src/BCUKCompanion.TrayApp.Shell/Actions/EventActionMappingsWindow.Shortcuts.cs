@@ -10,8 +10,17 @@ public abstract partial class EventActionMappingsWindow<TConfig>
     private readonly ShortcutListEditor shortcutEditor;
     private ShortcutsTab? shortcutsTab;
 
-    /// <summary>The tray app's registered shortcuts; tests replace it before building the tab.</summary>
-    internal ShortcutAccess? Shortcuts { get; set; } = ShortcutAccess.Current;
+    private ShortcutAccess? shortcutAccess;
+
+    /// <summary>
+    /// The tray app's registered shortcuts; tests replace it. Looked up on each use, as a window can be created
+    /// (e.g. from <see cref="CompanionTrayAppOptions.OnTrayIconReady"/>) before the shortcuts are set up.
+    /// </summary>
+    internal ShortcutAccess? Shortcuts
+    {
+        get => shortcutAccess ?? ShortcutAccess.Current;
+        set => shortcutAccess = value;
+    }
 
     /// <summary>The Shortcuts tab once built; tests reach its seams through it.</summary>
     internal ShortcutsTab? ShortcutsPanel => shortcutsTab;
