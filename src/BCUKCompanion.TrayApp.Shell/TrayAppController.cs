@@ -431,6 +431,10 @@ internal sealed partial class TrayAppController : IDisposable
             client.KeepJoinedVoiceServer(replaced);
         }
 
+        // Before the host's callback too, which may log in and pump the dispatcher: an input arriving then must not
+        // pair the replaced client with the new login.
+        _companionClient = client;
+
         try
         {
             _options.OnClientReady?.Invoke(client);

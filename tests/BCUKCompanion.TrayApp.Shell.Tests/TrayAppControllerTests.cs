@@ -775,6 +775,31 @@ public sealed class TrayAppControllerTests : IDisposable
         });
     }
 
+    [SkippableFact]
+    public void TheNewClientIsInPlaceWhenTheHostIsGivenIt()
+    {
+        WindowsOnly.Skip();
+        WpfTest.Run(() =>
+        {
+            TrayAppController? controller = null;
+            var inPlace = new List<bool>();
+            var options = new CompanionTrayAppOptions
+            {
+                DataFolderName = folder.Name,
+                OnClientReady = client => inPlace.Add(ReferenceEquals(client, controller!.Client)),
+            };
+            using var started = controller = Controller(options);
+            started.Start();
+            started.ShowLoginWindow();
+            var login = Assert.IsType<BCUKCompanion.TrayApp.Views.LoginWindow>(started.LoginWindow);
+
+            login.ServerHostBox.Text = "https://bot.example.com/companion";
+            WpfTest.Click(login.ChangeServerButton);
+
+            Assert.Equal([true, true], inPlace);
+        });
+    }
+
     private const string EventsOnlyKey =
         """{"ok":true,"permissions":["companion.events"],"expiresAt":"2027-01-01T00:00:00Z","servers":[]}""";
 
