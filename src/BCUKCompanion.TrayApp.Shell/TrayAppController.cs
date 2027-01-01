@@ -131,8 +131,8 @@ internal sealed partial class TrayAppController : IDisposable
 
         _trayIcon = CreateTrayIcon(updater);
         InvokeOnTrayIconReady(showBalloon);
-        var inputRunner = new InputActionRunner(_options, onUiThread, showBalloon, deviceQueue);
-        _shortcuts = new ShortcutInputs(_options, inputRunner, () => _companionClient, showBalloon, () => new Win32HotkeyApi());
+        var inputRunner = new InputActionRunner(_options, onUiThread, showBalloon, deviceQueue, () => _companionClient);
+        _shortcuts = new ShortcutInputs(_options, inputRunner, showBalloon, () => new Win32HotkeyApi());
         _shortcuts.Start();
 
         updater?.ReportLastAttempt();

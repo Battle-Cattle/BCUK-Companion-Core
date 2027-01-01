@@ -23,8 +23,9 @@ public class ShortcutInputsTests
                 return task;
             },
             (title, text) => balloons.Add((title, text)),
-            new DeviceEventScheduler());
-        return new ShortcutInputs(options, runner, () => null, (title, text) => balloons.Add((title, text)), () =>
+            new DeviceEventScheduler(),
+            () => null);
+        return new ShortcutInputs(options, runner, (title, text) => balloons.Add((title, text)), () =>
         {
             apisCreated++;
             return api;

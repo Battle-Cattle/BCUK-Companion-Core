@@ -1,4 +1,3 @@
-using BCUKCompanion.Core;
 using BCUKCompanion.Core.Shortcuts;
 
 namespace BCUKCompanion.TrayApp.Services;
@@ -6,13 +5,11 @@ namespace BCUKCompanion.TrayApp.Services;
 /// <summary>Connects the app's inputs, keyboard shortcuts and its own, to the <see cref="InputActionRunner"/>.</summary>
 /// <param name="options">The host app's shortcuts and input callback.</param>
 /// <param name="runner">Runs what the inputs ask for.</param>
-/// <param name="getClient">Returns the current client, which a bot-host change replaces.</param>
 /// <param name="showBalloon">Shows a tray balloon (title, text).</param>
 /// <param name="createApi">Creates the system hotkeys; only called for an app with shortcuts.</param>
 internal sealed class ShortcutInputs(
     CompanionTrayAppOptions options,
     InputActionRunner runner,
-    Func<CompanionClient?> getClient,
     Action<string, string> showBalloon,
     Func<IHotkeyApi> createApi) : IDisposable
 {
@@ -24,7 +21,7 @@ internal sealed class ShortcutInputs(
     {
         try
         {
-            options.OnInputRunnerReady?.Invoke((name, actions) => runner.RunAsync(getClient(), name, actions));
+            options.OnInputRunnerReady?.Invoke(runner.RunAsync);
         }
         catch (Exception)
         {
@@ -54,7 +51,7 @@ internal sealed class ShortcutInputs(
 
     /// <summary>Runs a pressed shortcut's actions.</summary>
     /// <param name="shortcut">The shortcut pressed.</param>
-    private void Run(ActionShortcut shortcut) => _ = runner.RunAsync(getClient(), shortcut.Name, shortcut.Actions);
+    private void Run(ActionShortcut shortcut) => _ = runner.RunAsync(shortcut.Name, shortcut.Actions);
 
     /// <summary>Shows one balloon listing the enabled shortcuts that don't work.</summary>
     /// <param name="shortcuts">The shortcuts.</param>

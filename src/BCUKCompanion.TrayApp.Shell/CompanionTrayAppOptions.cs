@@ -105,7 +105,8 @@ public sealed class CompanionTrayAppOptions
     /// Invoked once at startup, on the UI thread, with a callback the host can call as <c>run(name, actions)</c> to
     /// run actions for an input of its own, such as a foot pedal. It behaves as a keyboard shortcut does: the actions
     /// run through <see cref="CreateEventActionDispatcher"/>, wait for their devices, and failures show a balloon
-    /// under <c>name</c>. It can be called from any thread.
+    /// under <c>name</c>. It can be called from any thread. Don't change an action after passing it in: its devices
+    /// are reserved as they were when it was looked up.
     /// </summary>
     public Action<Func<string, IReadOnlyList<IEventAction>, Task>>? OnInputRunnerReady { get; init; }
 
