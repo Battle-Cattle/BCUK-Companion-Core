@@ -6,6 +6,7 @@ using BCUKCompanion.Core;
 using BCUKCompanion.Core.Actions;
 using BCUKCompanion.Core.Events;
 using BCUKCompanion.Core.Models;
+using BCUKCompanion.Core.Shortcuts;
 using BCUKCompanion.Core.Tokens;
 using BCUKCompanion.TrayApp.Updates;
 using Xunit;
@@ -114,6 +115,29 @@ public sealed class TrayAppControllerTests : IDisposable
 
             using var next = Controller();
             Assert.True(next.Start());
+        });
+    }
+
+    [SkippableFact]
+    public void Start_RegistersTheShortcuts_UntilDisposed()
+    {
+        WindowsOnly.Skip();
+        WpfTest.Run(() =>
+        {
+            var keys = new KeyCombination(KeyModifiers.Control | KeyModifiers.Alt | KeyModifiers.Shift | KeyModifiers.Windows, 0x86);
+            var options = new CompanionTrayAppOptions
+            {
+                DataFolderName = folder.Name,
+                LoadShortcuts = () => [new ActionShortcut("Lights", keys.ToString(), [])],
+            };
+            using var other = new BCUKCompanion.TrayApp.Services.Win32HotkeyApi();
+            var controller = Controller(options);
+            Assert.True(controller.Start());
+            Assert.Equal(BCUKCompanion.TrayApp.Services.ShortcutHotkeys.AlreadyRegisteredError, other.Register(0, keys));
+
+            controller.Dispose();
+
+            Assert.Equal(0, other.Register(0, keys));
         });
     }
 

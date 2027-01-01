@@ -17,15 +17,13 @@ internal sealed class BotEventHandler
     private readonly Action<string, string> _showBalloon;
     private readonly TimeProvider _timeProvider;
 
-    private readonly DeviceEventScheduler _scheduler = new();
+    private readonly DeviceEventScheduler _scheduler;
 
     /// <summary>
-    /// How long resolving an event's actions and devices may take before the event is failed, so one stuck
-    /// lookup can't hold up every later device event. Longer than the bot's 3-minute acknowledgement timeout:
-    /// an event it has stopped waiting for is expired before then. One it is still waiting for after this long is
-    /// failed too, and so refunded.
+    /// How long resolving an event's actions and devices may take before the event is failed (see
+    /// <see cref="ActionLookup.Limit"/>). One the bot is still waiting for then is refunded.
     /// </summary>
-    internal static readonly TimeSpan LookupLimit = TimeSpan.FromMinutes(5);
+    internal static readonly TimeSpan LookupLimit = ActionLookup.Limit;
 
     /// <summary>
     /// The last lookup given up on after <see cref="LookupLimit"/>, which may still be running; completed when none
@@ -41,9 +39,15 @@ internal sealed class BotEventHandler
     /// </param>
     /// <param name="showBalloon">Shows a tray balloon (title, text).</param>
     /// <param name="timeProvider">Times the progress pings sent while an event's actions run or wait; null for the system clock.</param>
+    /// <param name="scheduler">The device queue, when other inputs share it; null for one of its own.</param>
     public BotEventHandler(
-        CompanionTrayAppOptions options, Func<Func<Task>, Task> runOnUiThread, Action<string, string> showBalloon, TimeProvider? timeProvider = null)
+        CompanionTrayAppOptions options,
+        Func<Func<Task>, Task> runOnUiThread,
+        Action<string, string> showBalloon,
+        TimeProvider? timeProvider = null,
+        DeviceEventScheduler? scheduler = null)
     {
+        _scheduler = scheduler ?? new DeviceEventScheduler();
         _options = options;
         _runOnUiThread = runOnUiThread;
         _showBalloon = showBalloon;
@@ -226,7 +230,7 @@ internal sealed class BotEventHandler
 
         Task<PreparedEventDispatch?> preparing = Task.FromResult<PreparedEventDispatch?>(null);
         return _scheduler.RunAsync(
-            () => DevicesOfAsync(preparing = PrepareActionsAsync(botEvent, botContext)),
+            () => ActionLookup.DevicesOfAsync(preparing = PrepareActionsAsync(botEvent, botContext)),
             expiry,
             () => RunQueuedAsync(botEvent, preparing),
             () => SkipExpired(botEvent));
@@ -251,43 +255,11 @@ internal sealed class BotEventHandler
     /// A task that completes with the actions, or null when there's no dispatcher or mappings don't apply to the event;
     /// it faults if the host's factory or the dispatcher does, or after <see cref="LookupLimit"/> without an answer.
     /// </returns>
-    private async Task<PreparedEventDispatch?> PrepareActionsAsync(BotEventArgs botEvent, IEventActionContext botContext)
-    {
-        if (_options.CreateEventActionDispatcher is not { } createDispatcher)
-        {
-            return null;
-        }
-
-        // Off the UI thread: building the dispatcher typically loads the saved config.
-        Task<PreparedEventDispatch?> preparing = Task.Run(() => createDispatcher().Prepare(botEvent, botContext));
-        // A race rather than WaitAsync, so a TimeoutException from the preparation itself stays distinct.
-        using var stopTimer = new CancellationTokenSource();
-        Task limit = Task.Delay(LookupLimit, _timeProvider, stopTimer.Token);
-        if (await Task.WhenAny(preparing, limit).ConfigureAwait(true) != preparing)
-        {
-            AbandonedLookup = preparing;
-            throw new LookupTimedOutException();
-        }
-
-        stopTimer.Cancel();
-        return await preparing.ConfigureAwait(true);
-    }
-
-    /// <summary>The devices the prepared actions use.</summary>
-    /// <param name="preparing">Resolves the event's actions.</param>
-    /// <returns>A task that completes with the device keys, empty when the actions couldn't be resolved; it never faults.</returns>
-    private static async Task<IReadOnlySet<string>> DevicesOfAsync(Task<PreparedEventDispatch?> preparing)
-    {
-        try
-        {
-            return (await preparing.ConfigureAwait(true))?.Devices ?? new HashSet<string>();
-        }
-        catch (Exception)
-        {
-            // RunHandlersAsync awaits the same task and reports the failure.
-            return new HashSet<string>();
-        }
-    }
+    private Task<PreparedEventDispatch?> PrepareActionsAsync(BotEventArgs botEvent, IEventActionContext botContext) =>
+        _options.CreateEventActionDispatcher is not { } createDispatcher
+            ? Task.FromResult<PreparedEventDispatch?>(null)
+            : ActionLookup.PrepareAsync(
+                () => createDispatcher().Prepare(botEvent, botContext), _timeProvider, late => AbandonedLookup = late);
 
     /// <summary>Reports an event skipped because the bot stopped waiting for it while it was queued.</summary>
     /// <param name="botEvent">The skipped event.</param>
@@ -417,8 +389,4 @@ internal sealed class BotEventHandler
 
         return new BotEventArgs(EventActionDispatcher.CommandEventName, metadata);
     }
-
-    /// <summary>Finding an event's actions and devices took longer than <see cref="LookupLimit"/>.</summary>
-    private sealed class LookupTimedOutException()
-        : TimeoutException("Looking up this event's actions and devices took too long, so they weren't run.");
 }

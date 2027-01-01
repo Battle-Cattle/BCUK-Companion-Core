@@ -1,6 +1,7 @@
 using BCUKCompanion.Core;
 using BCUKCompanion.Core.Actions;
 using BCUKCompanion.Core.Models;
+using BCUKCompanion.Core.Shortcuts;
 using BCUKCompanion.TrayApp.Updates;
 
 namespace BCUKCompanion.TrayApp;
@@ -89,6 +90,23 @@ public sealed class CompanionTrayAppOptions
     /// arrives.
     /// </summary>
     public Func<BotEventArgs, Task<EventDispatchResult?>>? OnBotEventAsync { get; init; }
+
+    /// <summary>
+    /// Loads the user's keyboard shortcuts, which then work whichever app has focus. Called once, on the UI thread,
+    /// at startup. Their actions run through <see cref="CreateEventActionDispatcher"/>, which must be set, and share
+    /// the events' device queues. A shortcut that can't be used, e.g. because another program has its keys, is
+    /// reported in a balloon. Windows may not deliver shortcuts while an app running as administrator has focus,
+    /// unless the companion does too, and some games and anti-cheat tools block them. Null (the default) for none.
+    /// </summary>
+    public Func<IReadOnlyList<ActionShortcut>>? LoadShortcuts { get; init; }
+
+    /// <summary>
+    /// Invoked once at startup, on the UI thread, with a callback the host can call as <c>run(name, actions)</c> to
+    /// run actions for an input of its own, such as a foot pedal. It behaves as a keyboard shortcut does: the actions
+    /// run through <see cref="CreateEventActionDispatcher"/>, wait for their devices, and failures show a balloon
+    /// under <c>name</c>. It can be called from any thread.
+    /// </summary>
+    public Action<Func<string, IReadOnlyList<IEventAction>, Task>>? OnInputRunnerReady { get; init; }
 
     /// <summary>
     /// Extra entries shown in the tray icon's context menu, letting a companion app surface
