@@ -855,6 +855,7 @@ public sealed class TrayAppControllerTests : IDisposable
             await input!;
             revoke.Set();
 
+            Assert.True(!sent.IsEmpty, $"Nothing sent. {Balloon(controller)} | {string.Join(", ", bot.Paths)}");
             Assert.Equal(["other.example Bearer new-token"], sent);
         });
     }
