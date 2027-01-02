@@ -66,10 +66,20 @@ public sealed class ActionListViewTests : IDisposable
             view.LockedByTest.Single(b => (string)b.Content == button)
                 .RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
 
-        protected override IEventAction? ShowAddActionDialog() => new DelayAction { DelaySeconds = 0 };
+        public Action? WhileDialogOpen { get; set; }
+
+        public ActionListView BuildAnotherTap() =>
+            BuildActionList(() => Selected?.Tap, () => Pedals.Select(p => p.Tap), "Select a pedal first.", () => "tap");
+
+        protected override IEventAction? ShowAddActionDialog()
+        {
+            WhileDialogOpen?.Invoke();
+            return new DelayAction { DelaySeconds = 0 };
+        }
 
         protected override IEventAction? ShowEditActionDialog(IEventAction existing)
         {
+            WhileDialogOpen?.Invoke();
             ((DelayAction)existing).DelaySeconds = 5;
             return existing;
         }
@@ -110,6 +120,81 @@ public sealed class ActionListViewTests : IDisposable
             window.Tap.Refresh();
             window.Click(window.Tap, "Add Action");
             Assert.Equal("Select a pedal first.", window.Status);
+            window.Close();
+        });
+    }
+
+    [SkippableFact]
+    public void ADialogResultIsDroppedWhenTheSelectionChangedUnderIt()
+    {
+        WindowsOnly.Skip();
+        WpfTest.Run(() =>
+        {
+            var window = new TestWindow(store);
+            window.Show();
+            var other = new DelayAction { DelaySeconds = 2 };
+            window.Pedals[1].Tap.Add(other);
+            window.WhileDialogOpen = () => window.Index = 1;
+
+            window.Click(window.Tap, "Add Action");
+            Assert.Empty(window.Pedals[0].Tap);
+            Assert.Same(other, Assert.Single(window.Pedals[1].Tap));
+            Assert.Contains("nothing was changed", window.Status, StringComparison.Ordinal);
+
+            var original = new DelayAction { DelaySeconds = 1 };
+            window.Pedals[0].Tap.Add(original);
+            window.Index = 0;
+            window.Tap.Refresh();
+            window.TapList.SelectedIndex = 0;
+            window.Click(window.Tap, "Edit Action");
+            Assert.Same(original, Assert.Single(window.Pedals[0].Tap));
+            Assert.Same(other, Assert.Single(window.Pedals[1].Tap));
+
+            // The edited action goes while its dialog is open.
+            window.Index = 0;
+            window.Tap.Refresh();
+            window.TapList.SelectedIndex = 0;
+            window.WhileDialogOpen = () => window.Pedals[0].Tap.Clear();
+            window.Click(window.Tap, "Edit Action");
+            Assert.Empty(window.Pedals[0].Tap);
+            window.Close();
+        });
+    }
+
+    [SkippableFact]
+    public void AnEditRedrawsAnotherViewOfTheSameList()
+    {
+        WindowsOnly.Skip();
+        WpfTest.Run(() =>
+        {
+            var window = new TestWindow(store);
+            var other = window.BuildAnotherTap();
+            window.Show();
+
+            window.Click(window.Tap, "Add Action");
+
+            var list = WpfTest.All<ListBox>((DependencyObject)other.View).Single();
+            Assert.Single(list.Items);
+            window.Close();
+        });
+    }
+
+    [SkippableFact]
+    public void AListBuiltDuringATestRunIsLockedUntilItEnds()
+    {
+        WindowsOnly.Skip();
+        WpfTest.Run(async () =>
+        {
+            var window = new TestWindow(store);
+            window.Show();
+            window.Pedals[0].Hold.Add(new DelayAction { DelaySeconds = 1 });
+            window.Click(window.Hold, "Test");
+
+            var late = window.BuildAnotherTap();
+            Assert.All(late.LockedByTest, button => Assert.False(button.IsEnabled));
+
+            await WpfTest.WaitUntil(() => window.Results.Count == 1);
+            Assert.True(late.LockedByTest[0].IsEnabled);
             window.Close();
         });
     }

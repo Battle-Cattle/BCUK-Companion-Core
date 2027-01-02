@@ -31,13 +31,28 @@ public abstract partial class EventActionMappingsWindow<TConfig>
         Func<string> testName)
     {
         var list = new ListBox { Margin = new System.Windows.Thickness(0, 0, 0, 8), MinHeight = 80 };
-        var panel = new ActionListPanel(list, EditingCopies(ActionsHost(
-            selected, selectFirst, actions => ReplaceContents(selected(), actions), () => null)));
+        ActionListView? view = null;
+        void Replace(List<IEventAction> actions)
+        {
+            ReplaceContents(selected(), actions);
+            RefreshOtherLists(view);
+        }
+
+        var panel = new ActionListPanel(list, EditingCopies(ActionsHost(selected, selectFirst, Replace, () => null)));
         var test = new Button { Content = "Test", Width = 80, Margin = new System.Windows.Thickness(0, 0, 0, 4) };
         test.Click += async (_, _) => await OnTestListAsync(selected(), selectFirst, testName).ConfigureAwait(true);
 
-        var view = new ActionListView(list, panel, test);
+        view = new ActionListView(list, panel, test);
         buttonsLockedByTest.AddRange(view.LockedByTest);
+        if (testRun is not null)
+        {
+            // Built during a test run, which disabled only the buttons there were when it started.
+            foreach (var button in view.LockedByTest)
+            {
+                button.IsEnabled = false;
+            }
+        }
+
         appLists.Add((view, all));
         view.Refresh();
         return view;
@@ -50,6 +65,16 @@ public abstract partial class EventActionMappingsWindow<TConfig>
     {
         target?.Clear();
         target?.AddRange(actions);
+    }
+
+    /// <summary>Redraws any other app list whose rows an edit changed, as two can show the same actions.</summary>
+    /// <param name="edited">The list that was edited, which redraws itself.</param>
+    private void RefreshOtherLists(ActionListView? edited)
+    {
+        foreach (var (view, _) in appLists.Where(entry => entry.View != edited))
+        {
+            view.RefreshWarnings();
+        }
     }
 
     /// <summary>Runs an app list's actions now, saved or not.</summary>

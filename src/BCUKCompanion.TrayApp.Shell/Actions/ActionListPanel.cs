@@ -185,8 +185,10 @@ internal sealed class ActionListPanel
 
         var selected = SelectedIndices();
         var index = selected.Count > 0 ? selected[^1] + 1 : actions.Count;
-        if (_host.Add() is { } action)
+        if (_host.Add() is { } action && StillShowing(actions))
         {
+            // The list may have shrunk while the dialog was open.
+            index = Math.Min(index, actions.Count);
             Apply(ActionListEdits.Insert(actions, index, [action]), [index]);
         }
     }
@@ -205,12 +207,40 @@ internal sealed class ActionListPanel
             return;
         }
 
-        if (_host.Edit(actions[index]) is { } updated)
+        var original = actions[index];
+        if (_host.Edit(original) is { } updated && StillShowing(actions, index, original))
         {
             var changed = actions.ToList();
             changed[index] = updated;
             Apply(changed, [index]);
         }
+    }
+
+    /// <summary>
+    /// Whether <paramref name="actions"/> is still the list being shown once a dialog closes, so its result isn't
+    /// written over another's. Says so and redraws when it isn't.
+    /// </summary>
+    /// <param name="actions">The list the dialog was opened on.</param>
+    /// <returns>True when the result can be applied.</returns>
+    private bool StillShowing(IReadOnlyList<IEventAction> actions) =>
+        ReferenceEquals(_host.Actions(), actions) || Discard();
+
+    /// <summary>As <see cref="StillShowing(IReadOnlyList{IEventAction})"/>, and the edited action is still in its place.</summary>
+    /// <param name="actions">The list the dialog was opened on.</param>
+    /// <param name="index">The edited action's position.</param>
+    /// <param name="original">The action that was there.</param>
+    /// <returns>True when the result can be applied.</returns>
+    private bool StillShowing(IReadOnlyList<IEventAction> actions, int index, IEventAction original) =>
+        (ReferenceEquals(_host.Actions(), actions) && index < actions.Count && ReferenceEquals(actions[index], original))
+        || Discard();
+
+    /// <summary>Drops a dialog's result, saying why and showing what's there now.</summary>
+    /// <returns>Always false.</returns>
+    private bool Discard()
+    {
+        Refresh();
+        _host.Report("The actions changed while the dialog was open, so nothing was changed.");
+        return false;
     }
 
     /// <summary>Removes the selected actions.</summary>
