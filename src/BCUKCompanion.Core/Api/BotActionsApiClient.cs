@@ -129,6 +129,37 @@ internal sealed class BotActionsApiClient
     public Task StartRaffleAsync(string token, int amount, CancellationToken cancellationToken) =>
         PostAsync<DoneResponse>(token, "/api/streamdeck/raffle", new { amount }, "Starting a raffle", cancellationToken);
 
+    /// <summary>POST /api/streamdeck/clip.</summary>
+    /// <param name="token">The bearer token.</param>
+    /// <param name="cancellationToken">Cancels the request.</param>
+    /// <returns>A task that completes once Twitch has accepted the clip.</returns>
+    /// <exception cref="CompanionApiException">No clip was made; the message says why.</exception>
+    public async Task CreateClipAsync(string token, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await PostAsync<DoneResponse>(token, "/api/streamdeck/clip", new { }, "Making a clip", cancellationToken).ConfigureAwait(false);
+        }
+        catch (CompanionApiException refusal) when (DescribeClipRefusal(refusal.Message) is { } reason)
+        {
+            throw new CompanionApiException(reason, refusal.StatusCode);
+        }
+    }
+
+    /// <summary>What to tell the user about one of the clip route's <c>error</c> codes.</summary>
+    /// <param name="error">The bot's <c>error</c> string.</param>
+    /// <returns>The message, or null when <paramref name="error"/> isn't one of the route's codes.</returns>
+    private static string? DescribeClipRefusal(string error) => error switch
+    {
+        "stream_offline" => "Your stream is offline, so there's nothing to clip.",
+        "clip_cooldown" => "A clip is being made or was made recently — try again in a couple of minutes.",
+        "rate_limited" => "Twitch is limiting clips right now — try again shortly.",
+        "clip_not_authorised" => "The bot can't clip your channel — reconnect Twitch to the bot, then try again.",
+        "clip_failed" => "Twitch couldn't make the clip — try again.",
+        "not_a_streamer" => "The bot doesn't have you set up as a streamer, so it can't make clips.",
+        _ => null,
+    };
+
     /// <summary>GET /api/streamdeck/shared-videos.</summary>
     /// <param name="token">The bearer token.</param>
     /// <param name="cancellationToken">Cancels the request.</param>

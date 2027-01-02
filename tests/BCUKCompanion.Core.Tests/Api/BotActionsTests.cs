@@ -187,6 +187,46 @@ public sealed class BotActionsTests
     }
 
     [Fact]
+    public async Task CreateClipAsync_PostsToTheClipRoute()
+    {
+        var handler = Ok();
+        using var client = Client(handler);
+
+        await client.CreateClipAsync();
+
+        AssertRequest(handler, HttpMethod.Post, "/api/streamdeck/clip", "{}");
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Conflict, "stream_offline", "offline")]
+    [InlineData(HttpStatusCode.TooManyRequests, "clip_cooldown", "made recently")]
+    [InlineData(HttpStatusCode.TooManyRequests, "rate_limited", "limiting clips")]
+    [InlineData(HttpStatusCode.Conflict, "clip_not_authorised", "reconnect Twitch")]
+    [InlineData(HttpStatusCode.BadGateway, "clip_failed", "couldn't make the clip")]
+    [InlineData(HttpStatusCode.Forbidden, "not_a_streamer", "set up as a streamer")]
+    [InlineData(HttpStatusCode.InternalServerError, "Failed to make clip", "Failed to make clip")]
+    public async Task ARefusedClip_SaysWhy(HttpStatusCode status, string error, string message)
+    {
+        using var client = Client(new FakeHttpMessageHandler(status, $$"""{"ok":false,"error":"{{error}}"}"""));
+
+        var ex = await Assert.ThrowsAsync<CompanionApiException>(() => client.CreateClipAsync());
+
+        Assert.Contains(message, ex.Message);
+        Assert.Equal((int)status, ex.StatusCode);
+    }
+
+    [Fact]
+    public async Task AClipWithoutThePermission_NamesIt()
+    {
+        using var client = Client(new FakeHttpMessageHandler(
+            HttpStatusCode.Forbidden, """{"ok":false,"error":"missing_permission","permission":"clips.create"}"""));
+
+        var ex = await Assert.ThrowsAsync<CompanionPermissionException>(() => client.CreateClipAsync());
+
+        Assert.Equal(ApiPermissions.ClipsCreate, ex.Permission);
+    }
+
+    [Fact]
     public async Task AMissingPermission_NamesIt_AndStaysLoggedIn()
     {
         var store = new FakeTokenStore();

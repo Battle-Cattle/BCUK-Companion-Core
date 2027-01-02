@@ -133,6 +133,13 @@ internal sealed class BotActionForm
             Load = action => Saved(((PlaySharedVideoAction)action).VideoId, ((PlaySharedVideoAction)action).VideoName),
             Build = input => new PlaySharedVideoAction { VideoId = Number(input.Choice), VideoName = input.Choice?.Name ?? string.Empty },
         },
+        new()
+        {
+            Label = "Make a clip",
+            Permission = ApiPermissions.ClipsCreate,
+            ActionType = typeof(CreateClipAction),
+            Build = _ => new CreateClipAction(),
+        },
     ];
 
     /// <summary>

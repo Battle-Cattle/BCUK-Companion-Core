@@ -86,8 +86,8 @@ Requirements enforced server-side (`companionAuth.ts`):
   process that sees the code can't use it. Only `S256` is accepted.
 - `app_name`, `device_name` and `permissions` are optional. `permissions` is a
   space- or comma-separated list of `sfx.play`, `voice.control`,
-  `commands.trigger`, `commands.manage`, `raffle.start`, `videos.play` and
-  `companion.events`; sending none asks for `companion.events` only. The user
+  `commands.trigger`, `commands.manage`, `raffle.start`, `videos.play`,
+  `clips.create` and `companion.events`; sending none asks for `companion.events` only. The user
   sees the names and the permissions on a consent page and can untick any.
 
 The server stashes `redirect_uri` + `state` on the user's browser session
@@ -246,12 +246,17 @@ Core's `CompanionClient` has a method for each.
 | `POST /api/streamdeck/advanced-commands/trigger` | `commands.trigger` | `{ commandId }` |
 | `POST /api/streamdeck/advanced-commands/enabled` | `commands.manage` | `{ commandId, enabled }` → `{ isEnabled }`; leave `enabled` out to toggle |
 | `POST /api/streamdeck/raffle` | `raffle.start` | `{ amount }` |
+| `POST /api/streamdeck/clip` | `clips.create` | no fields; clips the key owner's live stream. `409` `stream_offline` or `clip_not_authorised`, `429` `clip_cooldown` or `rate_limited`, `502` `clip_failed`, `403` `not_a_streamer` |
 | `GET /api/streamdeck/shared-videos` | `videos.play` | `{ videos: [{ id, name, ready, connected }] }` |
 | `POST /api/streamdeck/shared-videos/trigger` | `videos.play` | `{ videoId }` → `{ triggered, reached, reason }` |
 
 Refusals: `401` `key_expired` (unused for too long) or `Unauthorized` (revoked)
 mean logging in again. `403` `missing_permission` (with `permission`) and `403`
 `Key not approved for this guild` / `for any guild` don't end the login.
+
+`POST /api/streamdeck/clip` answers once Twitch accepts the clip, before it's
+ready. A clip that then never becomes available is reported in chat only, so an
+app that acknowledges a redemption or command on this answer won't refund it.
 
 ## Error reference
 

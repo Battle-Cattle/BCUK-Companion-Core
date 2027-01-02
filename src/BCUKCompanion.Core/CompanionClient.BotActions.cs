@@ -170,6 +170,15 @@ public sealed partial class CompanionClient
     public Task StartRaffleAsync(int amount, CancellationToken cancellationToken = default)
         => CallBotAsync(token => Done(_botActions.StartRaffleAsync(token, amount, cancellationToken)));
 
+    /// <summary>
+    /// Makes a Twitch clip of the user's live stream; the bot posts the link in their chat once Twitch has
+    /// finished it. Needs <see cref="ApiPermissions.ClipsCreate"/>.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the request.</param>
+    /// <returns>A task that completes once Twitch has accepted the clip.</returns>
+    public Task CreateClipAsync(CancellationToken cancellationToken = default)
+        => CallBotAsync(token => Done(_botActions.CreateClipAsync(token, cancellationToken)));
+
     /// <summary>The videos that can be played on the shared overlay. Needs <see cref="ApiPermissions.VideosPlay"/>.</summary>
     /// <param name="cancellationToken">Cancels the request.</param>
     /// <returns>A task whose result is the videos.</returns>

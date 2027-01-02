@@ -55,6 +55,7 @@ public sealed class BotActionTests : IDisposable
         { new SetCommandAction { CommandId = 4, Mode = CommandSwitch.Enable }, "/api/streamdeck/advanced-commands/enabled", """{"commandId":4,"enabled":true}""" },
         { new SetCommandAction { CommandId = 4, Mode = CommandSwitch.Disable }, "/api/streamdeck/advanced-commands/enabled", """{"commandId":4,"enabled":false}""" },
         { new StartRaffleAction { Amount = 500 }, "/api/streamdeck/raffle", """{"amount":500}""" },
+        { new CreateClipAction(), "/api/streamdeck/clip", "{}" },
     };
 
     [Theory]
@@ -364,15 +365,17 @@ public sealed class BotActionTests : IDisposable
             new SetCommandAction { CommandName = "hug", Mode = CommandSwitch.Disable },
             new StartRaffleAction { Amount = 500 },
             new PlaySharedVideoAction { VideoName = "intro" },
+            new CreateClipAction(),
         ];
 
         Assert.Equal(
-            ["Play SFX horn", "Join voice General", "Join voice 2", "Leave voice", "Trigger command hug", "Disable command hug", "Start a 500 point raffle", "Play shared video intro"],
+            ["Play SFX horn", "Join voice General", "Join voice 2", "Leave voice", "Trigger command hug", "Disable command hug", "Start a 500 point raffle", "Play shared video intro", "Make a clip"],
             actions.Select(a => a.Describe(context)));
         Assert.Equal(
             [
                 ApiPermissions.SfxPlay, ApiPermissions.VoiceControl, ApiPermissions.VoiceControl, ApiPermissions.VoiceControl,
                 ApiPermissions.CommandsTrigger, ApiPermissions.CommandsManage, ApiPermissions.RaffleStart, ApiPermissions.VideosPlay,
+                ApiPermissions.ClipsCreate,
             ],
             actions.Select(a => a.RequiredPermission));
     }
@@ -389,6 +392,7 @@ public sealed class BotActionTests : IDisposable
             new SetCommandAction { CommandId = 4, CommandName = "hug", Mode = CommandSwitch.Disable },
             new StartRaffleAction { Amount = 500 },
             new PlaySharedVideoAction { VideoId = 3, VideoName = "intro" },
+            new CreateClipAction(),
         ];
         var store = Store();
 
