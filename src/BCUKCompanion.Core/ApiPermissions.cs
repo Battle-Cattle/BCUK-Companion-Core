@@ -21,6 +21,9 @@ public static class ApiPermissions
     /// <summary>List and play shared videos.</summary>
     public const string VideosPlay = "videos.play";
 
+    /// <summary>Make a Twitch clip of the user's stream.</summary>
+    public const string ClipsCreate = "clips.create";
+
     /// <summary>Receive companion events and report back on them.</summary>
     public const string CompanionEvents = "companion.events";
 
@@ -35,6 +38,7 @@ public static class ApiPermissions
         CommandsManage => "List, enable and disable advanced commands",
         RaffleStart => "Start a raffle",
         VideosPlay => "List and play shared videos",
+        ClipsCreate => "Make a Twitch clip of your stream",
         CompanionEvents => "Receive events and report back on them",
         _ => permission,
     };

@@ -110,6 +110,28 @@ public sealed class EventActionMappingsWindowTests : IDisposable
                 .FirstOrDefault(found => found is not null);
 
     [SkippableFact]
+    public void LongListsScrollAndLeaveTheButtonsInView()
+    {
+        WindowsOnly.Skip();
+        WpfTest.Run(() =>
+        {
+            var actions = Enumerable.Range(0, 100).Select(_ => (IEventAction)new DelayAction { DelaySeconds = 0 }).ToArray();
+            var config = Config([.. Enumerable.Range(0, 100).Select(i => Mapping($"Reward {i}", actions))]);
+            var window = new TestWindow(store, config) { Width = 800, Height = 600 };
+            window.Show();
+            window.Select(0);
+            window.UpdateLayout();
+
+            Assert.True(window.MappingList.ActualHeight < window.ActualHeight);
+            Assert.True(window.ActionList.ActualHeight < window.ActualHeight);
+            var test = WpfTest.Button(window, "Test");
+            Assert.True(test.TransformToAncestor(window).Transform(new System.Windows.Point(0, test.ActualHeight)).Y <= window.ActualHeight);
+            window.Close();
+            return Task.CompletedTask;
+        });
+    }
+
+    [SkippableFact]
     public void MappingRows_AreLabelled_AndRefreshingKeepsTheSelectedAction()
     {
         WindowsOnly.Skip();

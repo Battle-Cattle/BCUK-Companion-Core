@@ -69,7 +69,7 @@ internal sealed class ShortcutsTab
         remove.Click += (_, _) => OnRemove();
 
         // Docked, with each list filling what's left, so that a long one scrolls and the controls stay in view.
-        var listPanel = Fill(
+        var listPanel = FilledPanel.Create(
             [
                 new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8), Children = { add, remove } },
                 new TextBlock { Text = "Shortcuts" },
@@ -85,7 +85,7 @@ internal sealed class ShortcutsTab
             actionButtons.Children.Add(button);
         }
 
-        _details = Fill(
+        _details = FilledPanel.Create(
             [
                 new TextBlock { Text = "Name" },
                 _name,
@@ -108,30 +108,6 @@ internal sealed class ShortcutsTab
         View = split;
         LockedByTest = [add, remove, _record, .. _actionPanel.Buttons, testButton];
         ShowSelected();
-    }
-
-    /// <summary>Stacks controls around one that takes the height left over.</summary>
-    /// <param name="above">The controls above it, top first.</param>
-    /// <param name="filling">The control that fills the rest.</param>
-    /// <param name="below">A control kept at the bottom; null for none.</param>
-    /// <returns>The panel.</returns>
-    private static DockPanel Fill(IReadOnlyList<UIElement> above, UIElement filling, UIElement? below = null)
-    {
-        var panel = new DockPanel();
-        foreach (var control in above)
-        {
-            DockPanel.SetDock(control, Dock.Top);
-            panel.Children.Add(control);
-        }
-
-        if (below is not null)
-        {
-            DockPanel.SetDock(below, Dock.Bottom);
-            panel.Children.Add(below);
-        }
-
-        panel.Children.Add(filling);
-        return panel;
     }
 
     /// <summary>The tab's content.</summary>

@@ -24,6 +24,7 @@ public sealed class BotActionFormTests
         new SetCommandAction { CommandId = 4, CommandName = "hug", Mode = CommandSwitch.Disable },
         new StartRaffleAction { Amount = 500 },
         new PlaySharedVideoAction { VideoId = 3, VideoName = "intro" },
+        new CreateClipAction(),
     };
 
     [Theory]

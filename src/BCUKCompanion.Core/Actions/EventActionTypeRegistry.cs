@@ -34,6 +34,7 @@ public sealed class EventActionTypeRegistry
         Register<SetCommandAction>(SetCommandAction.ActionKind);
         Register<StartRaffleAction>(StartRaffleAction.ActionKind);
         Register<PlaySharedVideoAction>(PlaySharedVideoAction.ActionKind);
+        Register<CreateClipAction>(CreateClipAction.ActionKind);
     }
 
     /// <summary>Registers <typeparamref name="TAction"/> under <paramref name="kind"/> (see <see cref="Register(string, Type)"/>).</summary>

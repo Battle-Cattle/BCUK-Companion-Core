@@ -163,7 +163,7 @@ CompanionTrayApplication.Run(new CompanionTrayAppOptions
 ### Asking the bot to do things
 
 `CompanionClient` can play sound effects, join and leave voice, trigger, enable
-and disable advanced commands, start a raffle, play shared videos
+and disable advanced commands, start a raffle, play shared videos, make a Twitch clip
 (`PlaySfxAsync`, `JoinVoiceAsync`, `TriggerCommandAsync` and so on) and ask
 what its login may do (`GetApiKeyAsync`). Each needs a permission, which the
 app asks for at login:
@@ -183,13 +183,14 @@ in; only an expired or revoked key logs them out.
 ### Bot actions
 
 The mappings window's **BCUK bot** category adds these actions to any mapping: Play SFX, Join voice, Leave voice,
-Trigger command, Set command (enable, disable or toggle), Start raffle and Play shared video. They're registered by
+Trigger command, Set command (enable, disable or toggle), Start raffle, Play shared video and Make a clip. They're registered by
 `EventActionTypeRegistry`, so there's nothing to add, but each needs its permission in `Permissions` (see above).
 
 - **Trigger command** isn't allowed in a command mapping, since commands could trigger each other forever. One
   written into the config by hand fails instead of running.
 - **Leave voice** leaves the server this app last joined, or else the one the user is in voice in. The app only
   remembers that server while it's running, for the login that joined it.
+- **Make a clip** clips your own live stream. It fails, saying why, while you're offline or a clip is cooling down.
 - **Play shared video** fails unless an overlay was sent the video, so a cooldown counts as a failure.
 
 The shell gives these actions its logged-in client for `CreateEventActionDispatcher` mappings and the Test button.

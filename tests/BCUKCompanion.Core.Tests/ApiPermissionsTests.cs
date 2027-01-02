@@ -11,6 +11,7 @@ public sealed class ApiPermissionsTests
     [InlineData(ApiPermissions.CommandsManage, "List, enable and disable advanced commands")]
     [InlineData(ApiPermissions.RaffleStart, "Start a raffle")]
     [InlineData(ApiPermissions.VideosPlay, "List and play shared videos")]
+    [InlineData(ApiPermissions.ClipsCreate, "Make a Twitch clip of your stream")]
     [InlineData(ApiPermissions.CompanionEvents, "Receive events and report back on them")]
     [InlineData("new.permission", "new.permission")]
     public void Describe_NamesEveryPermission(string permission, string description)

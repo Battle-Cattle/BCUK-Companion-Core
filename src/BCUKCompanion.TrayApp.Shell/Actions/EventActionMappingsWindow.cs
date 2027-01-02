@@ -272,12 +272,9 @@ public abstract partial class EventActionMappingsWindow<TConfig> : Window where 
             Children = { addMappingButton, removeMappingButton },
         };
 
-        var leftPanel = new StackPanel
-        {
-            Margin = new Thickness(0, 12, 8, 12),
-            Width = 220,
-            Children =
-            {
+        // Docked, with each list filling what's left, so that a long one scrolls and the buttons stay in view.
+        var leftPanel = FilledPanel.Create(
+            [
                 new TextBlock { Text = "Trigger" },
                 TriggerKindCombo,
                 new TextBlock { Text = "Reward title / command name" },
@@ -286,9 +283,10 @@ public abstract partial class EventActionMappingsWindow<TConfig> : Window where 
                 RefreshSuggestionsButton,
                 mappingButtonsPanel,
                 new TextBlock { Text = "Mappings" },
-                MappingsList,
-            },
-        };
+            ],
+            MappingsList);
+        leftPanel.Margin = new Thickness(0, 12, 8, 12);
+        leftPanel.Width = 220;
 
         testButton.Click += async (_, _) => await OnTestAsync().ConfigureAwait(true);
 
@@ -301,16 +299,9 @@ public abstract partial class EventActionMappingsWindow<TConfig> : Window where 
             actionButtonsPanel.Children.Add(button);
         }
 
-        var rightPanel = new StackPanel
-        {
-            Margin = new Thickness(8, 12, 0, 12),
-            Children =
-            {
-                new TextBlock { Text = "Actions for selected mapping" },
-                ActionsList,
-                actionButtonsPanel,
-            },
-        };
+        var rightPanel = FilledPanel.Create(
+            [new TextBlock { Text = "Actions for selected mapping" }], ActionsList, actionButtonsPanel);
+        rightPanel.Margin = new Thickness(8, 12, 0, 12);
 
         var splitPanel = new DockPanel();
         DockPanel.SetDock(leftPanel, Dock.Left);
