@@ -2,7 +2,10 @@ using System.Text.Json.Serialization;
 
 namespace BCUKCompanion.Core.Actions;
 
-/// <summary>Makes a Twitch clip of the user's live stream.</summary>
+/// <summary>
+/// Makes a Twitch clip of the user's live stream. It succeeds once Twitch accepts the clip: one that never becomes
+/// available afterwards isn't reported back, so a command or reward that ran it isn't refunded.
+/// </summary>
 public sealed class CreateClipAction : BotAction
 {
     /// <summary>The <c>kind</c> this action is stored under in action configs.</summary>

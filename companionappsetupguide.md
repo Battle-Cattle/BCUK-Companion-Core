@@ -254,6 +254,10 @@ Refusals: `401` `key_expired` (unused for too long) or `Unauthorized` (revoked)
 mean logging in again. `403` `missing_permission` (with `permission`) and `403`
 `Key not approved for this guild` / `for any guild` don't end the login.
 
+`POST /api/streamdeck/clip` answers once Twitch accepts the clip, before it's
+ready. A clip that then never becomes available is reported in chat only, so an
+app that acknowledges a redemption or command on this answer won't refund it.
+
 ## Error reference
 
 | Status | When | App should... |

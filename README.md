@@ -191,6 +191,8 @@ Trigger command, Set command (enable, disable or toggle), Start raffle, Play sha
 - **Leave voice** leaves the server this app last joined, or else the one the user is in voice in. The app only
   remembers that server while it's running, for the login that joined it.
 - **Make a clip** clips your own live stream. It fails, saying why, while you're offline or a clip is cooling down.
+  Success only means Twitch accepted the clip: if it never becomes available afterwards, the bot says so in chat, but a
+  paid command or reward that used this action has already been reported as done and isn't refunded.
 - **Play shared video** fails unless an overlay was sent the video, so a cooldown counts as a failure.
 
 The shell gives these actions its logged-in client for `CreateEventActionDispatcher` mappings and the Test button.
