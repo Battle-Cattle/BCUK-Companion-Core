@@ -227,6 +227,13 @@ validates each built action against `BuildContext()`. `BuildFooter()` gives
 the standard status-text-plus-Save bar, and `RemoveActions(predicate)` strips
 actions from every mapping (e.g. those targeting a deleted device).
 
+For an actions list on your own tab, call
+`BuildActionList(selected, all, selectFirst, testName)` and put its `View` in the
+tab. `selected` returns the `List<IEventAction>` to edit now (or null), and `all`
+returns every list it can return, so `RemoveActions` reaches them all. Call
+`Refresh()` when your selection changes. The list edits your list in place, so
+save it in `BuildConfig()`.
+
 For keyboard shortcuts, set `LoadShortcuts` in `CompanionTrayAppOptions`
 (e.g. `() => store.Load().Shortcuts`), make the config implement
 `IActionShortcutsConfig` as well (`List<ActionShortcut> Shortcuts`), and add

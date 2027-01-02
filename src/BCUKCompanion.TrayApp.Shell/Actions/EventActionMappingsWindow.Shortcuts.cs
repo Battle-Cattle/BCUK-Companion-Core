@@ -55,28 +55,6 @@ public abstract partial class EventActionMappingsWindow<TConfig>
         // A shortcut has no trigger kind, so no mapping restriction applies.
         EditingCopies(ActionsHost(actions, "Select a shortcut first.", replace, () => null));
 
-    /// <summary><paramref name="host"/>, with the Edit Action dialog given a copy of the action, never the one held.</summary>
-    /// <param name="host">The host to wrap.</param>
-    /// <returns>The host; an action that can't be copied isn't edited.</returns>
-    private ActionListHost EditingCopies(ActionListHost host) => host with
-    {
-        Edit = existing =>
-        {
-            IEventAction copy;
-            try
-            {
-                copy = host.Copy(existing);
-            }
-            catch (Exception ex)
-            {
-                StatusText.Text = $"Couldn't edit: {ex.Message}";
-                return null;
-            }
-
-            return host.Edit(copy);
-        },
-    };
-
     /// <summary>Runs the selected shortcut's actions now, saved or not.</summary>
     /// <returns>A task that completes once the results are shown.</returns>
     private Task OnTestShortcutAsync()

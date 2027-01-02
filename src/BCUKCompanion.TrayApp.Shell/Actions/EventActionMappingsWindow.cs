@@ -227,7 +227,7 @@ public abstract partial class EventActionMappingsWindow<TConfig> : Window where 
     /// <returns>The action the dialog produced, or null if the user cancelled it.</returns>
     private IEventAction? ShowActionEditDialog(IEventAction? existing)
     {
-        // The Shortcuts tab's actions have no kind, even with a mapping selected on the other tab.
+        // The Shortcuts tab's and app lists' actions have no kind, even with a mapping selected on the other tab.
         var kind = dialogKind?.Invoke();
         var botEditor = new BotActionEditor(BotAccess, kind ?? EventActionTriggerKind.Reward);
         List<EventActionEditor> editors =
@@ -369,6 +369,7 @@ public abstract partial class EventActionMappingsWindow<TConfig> : Window where 
     {
         mappingActions.RefreshWarnings();
         shortcutsTab?.RefreshWarnings();
+        appLists.ForEach(entry => entry.View.RefreshWarnings());
     }
 
     /// <summary>The labels of some actions, with their warnings.</summary>
@@ -476,6 +477,7 @@ public abstract partial class EventActionMappingsWindow<TConfig> : Window where 
             buttonsLockedByTest.ForEach(button => button.IsEnabled = true);
             mappingActions.UpdateEditButton();
             shortcutsTab?.UpdateEditButton();
+            appLists.ForEach(entry => entry.View.UpdateEditButton());
         }
     }
 
@@ -507,10 +509,11 @@ public abstract partial class EventActionMappingsWindow<TConfig> : Window where 
 
     /// <summary>
     /// Removes every action matching <paramref name="shouldRemove"/> from every mapping — e.g. the
-    /// actions targeting a device that was just deleted — and from every shortcut on the Shortcuts tab, and returns how many were removed.
+    /// actions targeting a device that was just deleted — from every shortcut on the Shortcuts tab and from every list behind
+    /// <see cref="BuildActionList"/>, and returns how many were removed.
     /// </summary>
     /// <param name="shouldRemove">Returns true for each action to remove.</param>
-    /// <returns>The number of actions removed across all mappings; 0 if none matched.</returns>
+    /// <returns>The number of actions removed; 0 if none matched.</returns>
     protected int RemoveActions(Func<IEventAction, bool> shouldRemove)
     {
         // Replacing a mapping drops it from the ListBox's selection; its index doesn't change.
@@ -527,7 +530,7 @@ public abstract partial class EventActionMappingsWindow<TConfig> : Window where 
             MappingsList.SelectedIndex = selectedIndex;
             RefreshActionsList();
         }
-        return removedCount + removedFromShortcuts;
+        return removedCount + removedFromShortcuts + RemoveAppListActions(shouldRemove);
     }
 
     /// <summary>Saves <see cref="BuildConfig"/> to the config file off the UI thread, with the window disabled so nothing can change mid-save.</summary>
